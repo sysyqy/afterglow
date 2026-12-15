@@ -1,0 +1,250 @@
+/* ==========================================================================
+   动效：主题切换（轻量化交叉淡化）+ 液态玻璃滑块
+   --------------------------------------------------------------------------
+   主题切换采用轻量化交叉淡化，不使用 startViewTransition：
+   整页截屏会把 WebGL 地球冻成静态图播完 0.46s（实测球心像素在点击后
+   约 300ms 内不变），且截屏触发 GPU ReadPixels 卡顿。现在改成：
+     - 地图底图图层、天空、容器底色在同一帧立即切换（controller.js）
+     - 玻璃层用 ::before 盖住"上一套底色"再淡出（tokens.css 第 5 层）
+     - 切换期间所有过渡统一压到 --dur-switch，让文字、边框与底色同步完成
+   第 4 节：主题切换器改成带液态玻璃滑块的两档分段控件
+   ========================================================================== */
+
+:root {
+  /* 主题切换时所有过渡的统一时长（与 ::before 淡出同步） */
+  --dur-switch: 0.36s;
+}
+
+/* ==========================================================================
+   3.1 切换期间：所有元素过渡统一压到 --dur-switch
+   --------------------------------------------------------------------------
+   平时天色过渡是 1.2s（tint.css）；主题切换若也拖 1.2s，文字会长时间
+   压在已变深的底色上。切换窗口内统一成 0.36s，与玻璃层交叉淡化同步收尾。
+   类名由 theme.js 在同一帧加上、下一帧移除；已开始的过渡保持自己的时长。
+   ========================================================================== */
+
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition-duration: var(--dur-switch) !important;
+}
+
+/* 切换的第一帧：::before 先不透明地盖住（此时它显示的是"上一套"底色），
+   下一帧类名移除后 opacity 回到 0，开始 0.36s 淡出。 */
+html.theme-switching .glass::before,
+html.theme-switching .glass-raised::before {
+  opacity: 1;
+  transition: none !important;
+}
+
+/* ==========================================================================
+   4.1 液态玻璃滑块：轨道
+   ========================================================================== */
+
+.theme-seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--glass-track);
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-track-border);
+  box-shadow: var(--glass-track-shadow);
+  overflow: hidden;
+}
+
+.theme-seg .segmented-btn {
+  position: relative;
+  z-index: 1;
+  padding: 6px 13px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.22s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.theme-seg .segmented-btn[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.theme-seg .segmented-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ==========================================================================
+   4.2 滑块本体（Q 弹的来源在 transition 曲线）
+   --------------------------------------------------------------------------
+   cubic-bezier(0.22, 1.24, 0.36, 1) 里那个 1.24 就是回弹的来源，不要改成 1。
+   ========================================================================== */
+
+.theme-pill {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: calc(100% - 8px);
+  border-radius: 999px;
+  background: var(--glass-pill-bg);
+  border: 1px solid var(--glass-pill-border);
+  box-shadow: var(--glass-pill-shadow);
+  backdrop-filter: blur(16px) saturate(210%) contrast(1.06);
+  -webkit-backdrop-filter: blur(16px) saturate(210%) contrast(1.06);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  overflow: hidden;
+  transform-origin: center center;
+  will-change: transform, width;
+  transition:
+    transform 0.5s cubic-bezier(0.22, 1.24, 0.36, 1),
+    width 0.44s cubic-bezier(0.22, 1.2, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+/* ==========================================================================
+   4.3 上方高光弧面 + 滑动流光
+   ========================================================================== */
+
+.theme-pill::before {            /* 高光弧面 */
+  content: "";
+  position: absolute;
+  inset: 1px 4px auto 4px;
+  height: 46%;
+  border-radius: 999px;
+  background: var(--glass-pill-sheen);
+  pointer-events: none;
+}
+
+.theme-pill::after {             /* 滑动时扫过的折射流光 */
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -65%;
+  width: 55%;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, .65) 50%, transparent 100%);
+  transform: translateX(0) skewX(-18deg);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+}
+
+.theme-pill.ready {
+  opacity: 1;
+}
+
+/* 滑行时流光扫过 */
+.theme-pill.gliding::after {
+  opacity: 1;
+  transform: translateX(300%) skewX(-18deg);
+}
+
+/* ==========================================================================
+   通用微动效
+   ========================================================================== */
+
+.fade-in {
+  animation: content-fade-in var(--dur-base) var(--ease-ios) both;
+}
+
+@keyframes content-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.score-bump {
+  animation: score-bump var(--dur-base) var(--ease-ios);
+}
+
+@keyframes score-bump {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.pin-drop {
+  animation: pin-drop var(--dur-slow) var(--ease-ios) both;
+}
+
+@keyframes pin-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(0) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ray-grow {
+  stroke-dasharray: var(--ray-len, 1000);
+  stroke-dashoffset: var(--ray-len, 1000);
+  animation: ray-grow var(--dur-slow) var(--ease-out) both;
+}
+
+@keyframes ray-grow {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ==========================================================================
+   减少动效：切换不做淡出，直接落地
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-switch: 0.01s;
+  }
+
+  .glass::before,
+  .glass-raised::before {
+    display: none;
+  }
+
+  .theme-pill {
+    transition: opacity 0.01s ease;
+  }
+
+  .theme-pill::after {
+    display: none;
+  }
+
+  .fade-in,
+  .score-bump,
+  .pin-drop,
+  .ray-grow {
+    animation: none;
+  }
+
+  .skeleton {
+    animation: none;
+    background: var(--surface-sunken);
+  }
+}

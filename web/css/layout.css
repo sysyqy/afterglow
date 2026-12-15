@@ -1,0 +1,511 @@
+/* ==========================================================================
+   布局骨架：全屏地图 + 桌面右侧悬浮面板 + 移动三段式底部抽屉
+   --------------------------------------------------------------------------
+   桌面（> 768px）：地图铺满视口，信息面板悬浮在右侧，留出地图呼吸感
+   移动（≤ 768px）：全屏地图 + 可拖拽三段式底部抽屉（低/中/高三态）
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  /* 保持干净的全屏地图视口。
+     MapLibre 单引擎下页面不滚动，滚轮归地图自己管，避免与网页滚动冲突。 */
+  overflow: hidden;
+  background: var(--surface-solid);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  /* 主题切换时的平滑过渡（View Transitions 不支持时靠它） */
+  transition:
+    background-color var(--dur-slow) var(--ease-out),
+    color var(--dur-slow) var(--ease-out);
+}
+
+/* 边缘柔光：只跟着 data-sky 走，不影响可读性 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(1100px 620px at 82% -14%, var(--glow), transparent 62%),
+    radial-gradient(820px 520px at 8% 106%, var(--accent-soft), transparent 58%);
+  transition: background var(--dur-slow) var(--ease-out);
+}
+
+/* ==========================================================================
+   地图层（MapLibre 单引擎）
+   --------------------------------------------------------------------------
+   地球外围是页面背景，不是引擎画的——星空画在下面的 canvas 上。
+   ========================================================================== */
+
+#starfield {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-slow) var(--ease-ios);
+}
+
+#starfield.is-visible {
+  opacity: 1;
+}
+
+#map {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-map);
+  background: var(--map-bg);
+}
+
+.leaflet-container {
+  background: var(--map-bg);
+  font-family: var(--font-sans);
+}
+
+.leaflet-control-attribution {
+  background: var(--surface) !important;
+  color: var(--text-tertiary) !important;
+  font-size: 10px !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: var(--radius-sm) 0 0 0;
+  padding: 2px 8px !important;
+}
+
+.leaflet-control-attribution a {
+  color: var(--text-secondary) !important;
+  text-decoration: none;
+}
+
+/* 缩放按钮固定右下角，从根源消灭与左上角搜索框的遮挡 */
+.leaflet-control-zoom {
+  border: 0 !important;
+  box-shadow: var(--shadow-md) !important;
+  border-radius: var(--radius-md) !important;
+  overflow: hidden;
+  margin: 0 var(--space-4) var(--space-4) 0 !important;
+}
+
+.leaflet-control-zoom a {
+  background: var(--surface-raised) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  width: 34px !important;
+  height: 34px !important;
+  line-height: 34px !important;
+  font-size: 17px !important;
+  transition: background-color var(--dur-fast) var(--ease-ios);
+}
+
+.leaflet-control-zoom a:hover {
+  background: var(--surface-solid) !important;
+}
+
+.leaflet-control-zoom a:first-child {
+  border-bottom: 1px solid var(--border) !important;
+}
+
+/* 机位标点 */
+.pin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid #fff;
+  background: var(--accent);
+  box-shadow:
+    0 0 0 6px var(--accent-soft),
+    0 2px 10px rgba(0, 0, 0, 0.35);
+  transition: transform var(--dur-base) var(--ease-ios);
+}
+
+.pin:hover {
+  transform: scale(1.15);
+}
+
+/* ==========================================================================
+   左上角：微气候胶囊 + 搜索框
+   ========================================================================== */
+
+.hud-top-left {
+  position: fixed;
+  top: var(--space-4);
+  left: var(--space-4);
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  /* B15：旧值 min(340px, ...) 把容器锁死 340px，而角标内容实际宽约 470px，
+     桌面端没有 overflow-x，超出部分被硬裁（用户截图"湿度 7"后面没了）。
+     改 max-content 让容器跟着内容走，同时用 max-width 兜住超宽视口。 */
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.hud-top-left > * {
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+   右上角：主题开关 + 卫星云图 + 定位
+   ========================================================================== */
+
+.hud-top-right {
+  position: fixed;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ==========================================================================
+   桌面端信息面板：右侧悬浮液态玻璃
+   ========================================================================== */
+
+.panel {
+  position: fixed;
+  top: 64px;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: var(--z-panel);
+  width: min(420px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  transition:
+    transform var(--dur-base) var(--ease-ios),
+    opacity var(--dur-base) var(--ease-ios),
+    width var(--dur-base) var(--ease-ios);
+}
+
+/* 第 5.1 节：折叠后只剩一条 56px 竖条（地点名 + 分数 + 展开按钮） */
+.panel.is-collapsed {
+  width: 56px;
+}
+
+/* 只藏内容，保留 place-head（折叠按钮就在它里面，藏了就点不开了） */
+.panel.is-collapsed .panel-scroll > *:not(.place-head),
+.panel.is-collapsed .panel-footer,
+.panel.is-collapsed .place-meta,
+.panel.is-collapsed .place-updated {
+  display: none;
+}
+
+.panel.is-collapsed .panel-scroll {
+  padding: 0;
+  overflow: hidden;
+}
+
+.panel.is-collapsed .place-head {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) 4px;
+  height: 100%;
+}
+
+.panel.is-collapsed .place-name {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-size: var(--text-sm);
+  max-height: 180px;
+  overflow: hidden;
+}
+
+.panel.is-collapsed #btn-collapse svg {
+  transform: rotate(180deg);
+}
+
+.collapse-score {
+  display: none;
+  font-size: var(--text-lg);
+  font-weight: 650;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel.is-collapsed .collapse-score {
+  display: block;
+}
+
+/* Bug 3：移动端彻底禁用桌面侧边栏折叠——真机截图里它把「正在定位」
+   压成左下角一条竖排窄条。移动端只用标准底部三段式抽屉。 */
+@media (max-width: 768px) {
+  .panel.is-collapsed,
+  .panel.is-collapsed .place-head,
+  .panel.is-collapsed .place-name,
+  .panel.is-collapsed .panel-scroll {
+    width: auto;
+    writing-mode: horizontal-tb;
+    text-orientation: mixed;
+    max-height: none;
+    flex-direction: row;
+    padding: revert;
+  }
+
+  .panel.is-collapsed .panel-scroll > *:not(.place-head),
+  .panel.is-collapsed .panel-footer,
+  .panel.is-collapsed .place-meta,
+  .panel.is-collapsed .place-updated,
+  .panel.is-collapsed .collapse-score {
+    display: revert;
+  }
+
+  #btn-collapse {
+    display: none;
+  }
+}
+
+.panel-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-5);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.panel-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.panel-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-pill);
+}
+
+/* ==========================================================================
+   移动端：全屏地图 + 三段式底部抽屉
+   ========================================================================== */
+
+.drawer-handle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* 窄屏顶栏改两行：搜索框独占第一行整宽，
+     主题开关 + 卫星 + 定位三个控件退到第二行右侧。
+     挤在一行会互相遮挡（实测重叠 80×32px）。 */
+  .hud-top-left {
+    top: var(--space-3);
+    left: var(--space-3);
+    right: var(--space-3);
+    width: auto;
+    max-width: none;
+    gap: var(--space-2);
+  }
+
+  .hud-top-right {
+    top: calc(var(--space-3) + 52px);
+    right: var(--space-3);
+  }
+
+  /* 胶囊在窄屏下横向滚动，不再被硬裁。
+     它是 .hud-top-left 的第三个子元素，主题开关在第二行右侧，
+     胶囊整体下移一行避免互相遮挡。 */
+  .climate-capsule {
+    margin-top: 44px;
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .climate-capsule::-webkit-scrollbar {
+    display: none;
+  }
+
+  .panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 88vh;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    border-bottom: 0;
+    /* 拖拽时由 JS 改 transform，这里只定过渡 */
+    transition: transform var(--dur-base) var(--ease-ios);
+    will-change: transform;
+  }
+
+  .panel.is-dragging {
+    transition: none;
+  }
+
+  .drawer-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    padding: var(--space-2) 0 var(--space-1);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .drawer-handle::before {
+    content: "";
+    width: 40px;
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--border-strong);
+  }
+
+  .panel-scroll {
+    padding: var(--space-3) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
+    /* footer 是 flex 兄弟节点，但内容滚到底时最后一行会贴边，留点余量 */
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 移动端把缩放按钮往上挪，别被抽屉压住 */
+  .leaflet-control-zoom {
+    margin: 0 var(--space-3) 120px 0 !important;
+  }
+
+  /* 两行顶栏占约 100px，抽屉默认中态时内容区从这之下开始 */
+  .panel {
+    max-height: 82vh;
+  }
+}
+
+/* ==========================================================================
+   空态：定位失败时的引导
+   ========================================================================== */
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  min-height: 280px;
+  padding: var(--space-8) var(--space-5);
+  text-align: center;
+}
+
+.empty-state-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.empty-state-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.empty-state-hint {
+  margin: 0;
+  max-width: 26ch;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+/* ==========================================================================
+   状态条：加载与错误提示
+   ========================================================================== */
+
+.status-line {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  min-height: 1.2em;
+}
+
+.status-line.is-error {
+  color: var(--bad);
+}
+
+/* ==========================================================================
+   通用工具类
+   ========================================================================== */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Bug 3：移动端缩放控件要给底部抽屉让位。
+   抽屉高度由 JS 写进 --drawer-h（收起 236px / 中态 490px / 全展开 793px）。
+   特异性要比 index.html 的内联 `.maplibregl-ctrl-bottom-right` 高，
+   否则内联那条会赢（实测控件不动，仍重叠 143px）。 */
+@media (max-width: 768px) {
+  html .maplibregl-ctrl-bottom-right {
+    /* 容器贴顶 + padding 把控件组推到主题开关那一行之下。
+       旧版用 --drawer-h 的 margin-bottom，抽屉中态时会把控件
+       顶到右上角压住定位按钮（实测重叠 34px）。 */
+    margin: 0 var(--space-3) 0 0;
+    top: 0;
+    bottom: auto;
+    padding-top: 108px;
+  }
+
+  /* 版权条已由 controller.js 放到左下角（attributionControl.position）。
+     移动端默认展开成 330×64 大白块压住地图地名（实测截图），
+     强制收起成小圆 i 图标，点开才看详情。 */
+  html .maplibregl-ctrl-attrib {
+    max-width: calc(100vw - 96px);
+  }
+
+  html .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    max-width: 28px;
+    overflow: hidden;
+  }
+
+  html .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-inner {
+    display: none;
+  }
+
+  html .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-inner {
+    display: none;
+  }
+
+  html .maplibregl-ctrl-attrib-button {
+    opacity: 1;
+  }
+}

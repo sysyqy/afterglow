@@ -1,0 +1,44 @@
+# 运行产物
+logs/
+exports/
+archive/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# 原始 GRIB2 缓存（体积大，不入库）
+data/raw/
+data/cache/
+*.grib
+*.grib2
+*.grb
+*.nc4
+*.bin
+
+# 本地数据与密钥
+.env
+.env.*
+*key*.json
+*secret*
+.cdsapirc
+_probe/
+
+# 测试依赖与产物（Playwright 装在 tests/ 下，截图不入库）
+node_modules/
+tests/e2e/baseline/
+tests/e2e/verify/
+tests/e2e/verify-strict/
+tests/e2e/*.log
+
+# 本地规划、报告与过程文档不入库
+plans/
+reports/
+PROGRESS.md
+ISSUES.md
+HANDOFF*.md
+
+# 本地 E2E 冒烟产物
+tests/e2e/smoke/

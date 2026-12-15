@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d">
+  <title id="t">afterglow 的几何原理</title>
+  <desc id="d">太阳落到观测者地平线以下后，阳光擦过地球表面照亮高空云层。低云与中云在太阳 -2 度时已落入地球阴影，只有高云仍被照亮，因此高云晚霞的时间窗只有约十二分钟。</desc>
+
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b0d14"/>
+      <stop offset="0.55" stop-color="#1b1f33"/>
+      <stop offset="0.86" stop-color="#6b3a4a"/>
+      <stop offset="1" stop-color="#ff8a3d"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffd27a" stop-opacity="0.0"/>
+      <stop offset="0.25" stop-color="#ffb45e" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ff8a3d" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="lit" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff7a2f"/>
+      <stop offset="0.6" stop-color="#ffb45e"/>
+      <stop offset="1" stop-color="#ffe1b0"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff3d6"/>
+      <stop offset="0.5" stop-color="#ffb45e"/>
+      <stop offset="1" stop-color="#ff7a2f" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+  </defs>
+
+  <rect width="960" height="400" fill="url(#sky)"/>
+
+  <!-- 地球弧 -->
+  <path d="M -80 330 Q 480 262 1040 330 L 1040 400 L -80 400 Z" fill="#0d1017"/>
+  <path d="M -80 330 Q 480 262 1040 330" fill="none" stroke="#2c3350" stroke-width="1.5"/>
+
+  <!-- 地球阴影边界（太阳 -2° 时的受光起始高度） -->
+  <path d="M 118 300 Q 520 286 1010 206" fill="none" stroke="#ffd27a" stroke-width="1.2"
+        stroke-dasharray="5 7" opacity="0.5"/>
+
+  <!-- 阳光束：擦过地球表面 -->
+  <path d="M 0 268 L 760 128" stroke="url(#beam)" stroke-width="26" filter="url(#soft)"/>
+
+  <!-- 太阳 -->
+  <circle cx="58" cy="262" r="34" fill="url(#sun)"/>
+  <circle cx="58" cy="262" r="13" fill="#fff6e0"/>
+
+  <!-- 三层云 -->
+  <g opacity="0.95">
+    <!-- 高云：仍受光 -->
+    <ellipse cx="640" cy="118" rx="120" ry="17" fill="url(#lit)"/>
+    <ellipse cx="556" cy="132" rx="64" ry="10" fill="url(#lit)" opacity="0.85"/>
+    <ellipse cx="734" cy="134" rx="54" ry="9" fill="url(#lit)" opacity="0.75"/>
+    <!-- 中云：已入阴影 -->
+    <ellipse cx="690" cy="206" rx="96" ry="14" fill="#3a3f5c"/>
+    <ellipse cx="592" cy="216" rx="50" ry="9" fill="#343a55"/>
+    <!-- 低云：全阴影 -->
+    <ellipse cx="662" cy="262" rx="82" ry="12" fill="#232838"/>
+  </g>
+
+  <!-- 观测者 -->
+  <g transform="translate(470 286)">
+    <circle cx="0" cy="-9" r="3.2" fill="#f3f4f8"/>
+    <path d="M 0 -5 L 0 6 M -4 10 L 0 6 L 4 10" stroke="#f3f4f8" stroke-width="2"
+          fill="none" stroke-linecap="round"/>
+  </g>
+
+  <!-- 视线 -->
+  <path d="M 470 280 L 618 122" stroke="#9aa1b4" stroke-width="1" stroke-dasharray="3 5" opacity="0.6"/>
+
+  <!-- 标注 -->
+  <g font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" fill="#f3f4f8">
+    <text x="60" y="196" fill="#ffd27a" font-weight="600">太阳 −2°</text>
+    <text x="60" y="214" fill="#a8adbd" font-size="12">已在地平线下</text>
+
+    <text x="806" y="114" font-weight="600">高云 8.5 km</text>
+    <text x="806" y="132" fill="#ffb45e" font-size="12">仍被照亮 → 出霞光</text>
+
+    <text x="806" y="204" fill="#a8adbd">中云 3.5 km</text>
+    <text x="806" y="222" fill="#6f7588" font-size="12">已在地球阴影里</text>
+
+    <text x="806" y="262" fill="#a8adbd">低云 1 km</text>
+    <text x="806" y="280" fill="#6f7588" font-size="12">遮挡光路</text>
+
+    <text x="462" y="330" fill="#a8adbd" font-size="12">观测者</text>
+
+    <text x="60" y="48" font-size="20" font-weight="650" letter-spacing="-0.2">为什么高云晚霞只有十二分钟</text>
+    <text x="60" y="72" fill="#a8adbd" font-size="13">阳光擦过地球表面去照亮高空云 —— 太阳每降 1°，受光起始高度抬升约 4 km</text>
+  </g>
+</svg>

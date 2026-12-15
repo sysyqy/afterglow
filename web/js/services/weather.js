@@ -1,0 +1,511 @@
+/**
+ * 气象数据服务。
+ *
+ * 每个地点只发 4 个请求，四个时段共用同一份三天逐小时数据：
+ *   1. 观测点全字段（三套模型）
+ *   2. 东、西两条光路各 6 个采样点的云量（三套模型，多坐标一次取回）
+ *   3. 两条光路的地形高程
+ *   4. CAMS 气溶胶光学厚度
+ *
+ * 时段切换、换看朝霞还是晚霞都不再触网。请求按「坐标 + 小时」缓存 20 分钟，
+ * 内存与 localStorage 各存一份，刷新页面也能直接命中。
+ */
+
+import { raymarch } from '../core/raymarch.js?v=202612152330';
+
+const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
+
+/** 三套彼此独立的全球数值模型。 */
+export const MODELS = ['ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
+
+export const MODEL_LABELS = {
+  ecmwf_ifs025: 'ECMWF',
+  icon_seamless: 'ICON',
+  gfs_seamless: 'GFS',
+};
+
+export const MODEL_WEIGHTS = {
+  ecmwf_ifs025: 0.45,
+  icon_seamless: 0.30,
+  gfs_seamless: 0.25,
+};
+
+/** 光路采样距离（km），覆盖低云、中云、高云的切线透光走廊。 */
+export const RAY_DISTANCES_KM = [0, 35, 85, 150, 225, 310, 395];
+
+/** 地形采样距离（km），含观测点自身。 */
+export const TERRAIN_DISTANCES_KM = [0.5, 1.5, 3, 5, 8, 12, 17, 23, 30, 40, 50];
+
+const SITE_VARS = [
+  'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high',
+  'visibility', 'relative_humidity_2m', 'relative_humidity_700hPa',
+  'precipitation', 'surface_pressure', 'temperature_2m', 'wind_speed_10m',
+];
+const RAY_VARS = ['cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'precipitation'];
+
+const AOD_FALLBACK = 0.15;
+const CACHE_TTL_MS = 20 * 60 * 1000;
+const TIMEOUT_MS = 10000;
+/** 首屏最多等 AOD 这么久；超时先出结果，AOD 到了再静默更新。 */
+const AOD_FIRST_PAINT_MS = 1200;
+/** AOD 最长等待时间。 */
+const AOD_MAX_WAIT_MS = 5000;
+const LS_KEY = 'afterglow.site-cache.v2';
+const LS_MAX_ENTRIES = 5;
+
+const cache = new Map();
+
+/** 球面大圆反算：从起点沿方位角走 d 公里的终点。 */
+export function destinationPoint(lat, lon, azimuthDeg, distanceKm) {
+  const R = 6371.0;
+  const brng = azimuthDeg * Math.PI / 180;
+  const lat1 = lat * Math.PI / 180;
+  const lon1 = lon * Math.PI / 180;
+  const d = distanceKm / R;
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng),
+  );
+  const lon2 = lon1 + Math.atan2(
+    Math.sin(brng) * Math.sin(d) * Math.cos(lat1),
+    Math.cos(d) - Math.sin(lat1) * Math.sin(lat2),
+  );
+  return [lat2 * 180 / Math.PI, ((lon2 * 180 / Math.PI) + 540) % 360 - 180];
+}
+
+/** 球面距离（haversine，km）。 */
+export function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371.0;
+  const p1 = lat1 * Math.PI / 180;
+  const p2 = lat2 * Math.PI / 180;
+  const dp = (lat2 - lat1) * Math.PI / 180;
+  const dl = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/**
+ * 带超时的 fetch。遇到 429 退避一次；其余失败把状态码带在错误对象上，
+ * 调用方据此区分「限流」与「断网」。
+ */
+async function fetchJson(url, { timeoutMs = TIMEOUT_MS, signal } = {}) {
+  const attempt = async (ctrlSignal, ms) => {
+    const ctrl = new AbortController();
+    const onAbort = () => ctrl.abort(ctrlSignal.reason);
+    if (ctrlSignal) {
+      if (ctrlSignal.aborted) throw new DOMException('已取消', 'AbortError');
+      ctrlSignal.addEventListener('abort', onAbort, { once: true });
+    }
+    const timer = setTimeout(() => ctrl.abort(new Error('超时')), ms);
+    try {
+      const resp = await fetch(url, { signal: ctrl.signal });
+      if (!resp.ok) {
+        const err = new Error(`HTTP ${resp.status}`);
+        err.status = resp.status;
+        throw err;
+      }
+      return await resp.json();
+    } catch (err) {
+      if (err.status === 429) err.rateLimited = true;
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (ctrlSignal) ctrlSignal.removeEventListener('abort', onAbort);
+    }
+  };
+  try {
+    return await attempt(signal, timeoutMs);
+  } catch (err) {
+    if (!err.rateLimited || signal?.aborted) throw err;
+    await new Promise((r) => setTimeout(r, 1500));
+    return attempt(signal, timeoutMs);
+  }
+}
+
+function multiCoordUrl(base, coords, params) {
+  const u = new URL(base);
+  u.searchParams.set('latitude', coords.map((c) => c[0].toFixed(5)).join(','));
+  u.searchParams.set('longitude', coords.map((c) => c[1].toFixed(5)).join(','));
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  return u.toString();
+}
+
+function siteUrl(lat, lon) {
+  const u = new URL(FORECAST_URL);
+  u.searchParams.set('latitude', lat.toFixed(5));
+  u.searchParams.set('longitude', lon.toFixed(5));
+  // 观测点用当地时区请求，是为了拿到 utc_offset_seconds
+  u.searchParams.set('timezone', 'auto');
+  u.searchParams.set('forecast_days', '3');
+  u.searchParams.set('hourly', SITE_VARS.join(','));
+  u.searchParams.set('models', MODELS.join(','));
+  return u.toString();
+}
+
+function rayUrl(coords) {
+  // 光路点统一用 GMT，保证所有点的时间轴下标一致
+  return multiCoordUrl(FORECAST_URL, coords, {
+    timezone: 'GMT',
+    forecast_days: '3',
+    hourly: RAY_VARS.join(','),
+    models: MODELS.join(','),
+  });
+}
+
+function aodUrl(lat, lon) {
+  const u = new URL(AIR_URL);
+  u.searchParams.set('latitude', lat.toFixed(5));
+  u.searchParams.set('longitude', lon.toFixed(5));
+  u.searchParams.set('timezone', 'GMT');
+  u.searchParams.set('forecast_days', '3');
+  u.searchParams.set('hourly', 'aerosol_optical_depth,pm2_5,european_aqi');
+  return u.toString();
+}
+
+function valueAt(sample, baseVar, model, timeIndex) {
+  if (!sample || !sample.hourly) return null;
+  const h = sample.hourly;
+  const arr = h[`${baseVar}_${model}`] || h[baseVar];
+  if (!Array.isArray(arr)) return null;
+  const v = arr[timeIndex];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function gmtIndex(sample, whenUtc) {
+  const times = sample?.hourly?.time;
+  if (!Array.isArray(times)) return -1;
+  const key = whenUtc.toISOString().slice(0, 13) + ':00';
+  return times.indexOf(key);
+}
+
+/** 高处俯瞰的地平线俯角（度，负值）。 */
+export function dipAngleDeg(elevationM) {
+  const e = Math.max(0, elevationM);
+  if (e <= 0) return 0;
+  const rEff = 6371.0 * 1000 * 1.17;
+  return -Math.acos(rEff / (rEff + e)) * 180 / Math.PI;
+}
+
+/**
+ * 由气溶胶光学厚度与湿度估算水平能见度（km）。
+ *
+ * 消光系数 β = AOD / H，气溶胶层标高 H 随湿度吸湿增长；
+ * 能见度按 Koschmieder 关系 V = 3.912 / β，并受瑞利散射上限约束。
+ */
+export function visibilityFromAod(aod550, relativeHumidity) {
+  const rh = Math.max(0, Math.min(1, relativeHumidity ?? 0.5));
+  const layerKm = 1.0 * (1 + 1.8 * Math.max(0, rh - 0.4));
+  const betaAerosol = Math.max(0, aod550) / layerKm;
+  const betaRayleigh = 0.0116;
+  const vis = 3.912 / (betaAerosol + betaRayleigh);
+  return Math.max(0.2, Math.min(80, vis));
+}
+
+/**
+ * 当前天气的中文描述。
+ *
+ * 由三套模型的总云量与降水的均值判定，不依赖单一模型的天气代码：
+ * 云量 > 80% 阴，50%~80% 多云，20%~50% 少云，< 20% 晴。
+ */
+export function weatherTextFromModels(sample, timeIndex) {
+  const clouds = [];
+  const rains = [];
+  for (const m of MODELS) {
+    const c = valueAt(sample, 'cloud_cover', m, timeIndex);
+    const p = valueAt(sample, 'precipitation', m, timeIndex);
+    if (c !== null) clouds.push(c);
+    if (p !== null) rains.push(p);
+  }
+  if (!clouds.length) return null;
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const cloud = mean(clouds);
+  const rain = rains.length ? mean(rains) : 0;
+  if (rain >= 0.5) return '雨';
+  if (rain > 0.05) return '零星小雨';
+  if (cloud > 80) return '阴';
+  if (cloud > 50) return '多云';
+  if (cloud > 20) return '少云';
+  return '晴';
+}
+
+// ------------------------------------------------------------------ 缓存
+
+function cacheKey(lat, lon, now) {
+  return `${lat.toFixed(3)},${lon.toFixed(3)}|${Math.floor(now.getTime() / 3600e3)}`;
+}
+
+function readLocal(key) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    const hit = all[key];
+    if (!hit) return null;
+    if (Date.now() - hit.at > CACHE_TTL_MS) {
+      delete all[key];
+      localStorage.setItem(LS_KEY, JSON.stringify(all));
+      return null;
+    }
+    return hit.bundle;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key, bundle) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    all[key] = { at: Date.now(), bundle };
+    const keys = Object.keys(all).sort((a, b) => all[a].at - all[b].at);
+    while (keys.length > LS_MAX_ENTRIES) delete all[keys.shift()];
+    localStorage.setItem(LS_KEY, JSON.stringify(all));
+  } catch {
+    /* 存储已满或被禁用：只留内存缓存 */
+  }
+}
+
+/** 清空内存与本地缓存。 */
+export function clearCache() {
+  cache.clear();
+  try { localStorage.removeItem(LS_KEY); } catch { /* 忽略 */ }
+}
+
+// ------------------------------------------------------------------ 拉取
+
+/**
+ * 拉取一个地点的完整数据包。
+ *
+ * @param {Object} opts
+ * @param {number} opts.latitude
+ * @param {number} opts.longitude
+ * @param {number[]} opts.azimuths 需要采样的光路方位角（朝霞向东、晚霞向西）
+ * @param {Date} opts.now
+ * @param {AbortSignal} [opts.signal]
+ * @param {boolean} [opts.force] 跳过缓存
+ * @returns {Promise<Object>} 数据包，含 `aodReady` Promise（真实 AOD 到位后兑现）
+ */
+export async function fetchSiteBundle({ latitude, longitude, azimuths, now, signal, force = false }) {
+  const key = cacheKey(latitude, longitude, now);
+  if (!force) {
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return { ...hit.bundle, fromCache: true };
+    const local = readLocal(key);
+    if (local) {
+      cache.set(key, { at: Date.now(), bundle: local });
+      return { ...local, fromCache: true, aodReady: Promise.resolve() };
+    }
+  }
+
+  const azList = [...new Set(azimuths.filter(Number.isFinite))];
+  const rayCoords = [];
+  for (const az of azList) {
+    for (const d of RAY_DISTANCES_KM.slice(1)) {
+      rayCoords.push(destinationPoint(latitude, longitude, az, d));
+    }
+  }
+  const terrainCoords = [[latitude, longitude]];
+  for (const az of azList) {
+    for (const d of TERRAIN_DISTANCES_KM) {
+      terrainCoords.push(destinationPoint(latitude, longitude, az, d));
+    }
+  }
+
+  const siteP = fetchJson(siteUrl(latitude, longitude), { signal });
+  const rayP = rayCoords.length
+    ? fetchJson(rayUrl(rayCoords), { signal })
+    : Promise.resolve([]);
+  const terrainP = fetchJson(multiCoordUrl(ELEVATION_URL, terrainCoords, {}), { signal })
+    .catch(() => null);
+  const aodP = fetchJson(aodUrl(latitude, longitude), { timeoutMs: AOD_MAX_WAIT_MS, signal })
+    .catch(() => null);
+
+  const [site, ray, terrain, aq] = await Promise.all([
+    siteP, rayP, terrainP,
+    Promise.race([aodP, new Promise((r) => setTimeout(() => r(null), AOD_FIRST_PAINT_MS))]),
+  ]);
+
+  if (typeof site?.utc_offset_seconds !== 'number' || !Array.isArray(site?.hourly?.time)) {
+    throw new Error('气象接口没有返回逐小时数据');
+  }
+
+  const bundle = {
+    latitude, longitude,
+    utcOffsetHours: site.utc_offset_seconds / 3600,
+    azimuths: azList,
+    site,
+    rays: Array.isArray(ray) ? ray : [],
+    terrain,
+    terrainCoords,
+    aq,
+    aodPending: !aq,
+    fromCache: false,
+    fetchedAt: Date.now(),
+  };
+  /** 真实 AOD 到位后兑现；首屏等不及时先按缺省值出结果，再静默替换并写回缓存。 */
+  bundle.aodReady = aq
+    ? Promise.resolve(true)
+    : aodP.then((v) => {
+      bundle.aq = v;
+      bundle.aodPending = false;
+      const hit = cache.get(key);
+      if (hit) {
+        hit.bundle.aq = v;
+        hit.bundle.aodPending = false;
+        writeLocal(key, hit.bundle);
+      }
+      return !!v;
+    });
+
+  cache.set(key, { at: Date.now(), bundle });
+  writeLocal(key, bundle);
+  return bundle;
+}
+
+/**
+ * 从数据包导出某个时段的站点数据（光路、地形、AOD 都按该时段的方位角与时刻取）。
+ */
+export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
+  const { site, rays, terrain, terrainCoords, azimuths, utcOffsetHours } = bundle;
+  const warnings = [];
+
+  // 观测点的时间轴是当地时间，光路点与 AOD 是 GMT
+  const localKey = new Date(whenUtc.getTime() + utcOffsetHours * 3600e3);
+  const pad = (n) => String(n).padStart(2, '0');
+  const localStamp = `${localKey.getUTCFullYear()}-${pad(localKey.getUTCMonth() + 1)}-`
+    + `${pad(localKey.getUTCDate())}T${pad(localKey.getUTCHours())}:00`;
+  const timeIndex = site.hourly.time.indexOf(localStamp);
+  const gmtStamp = whenUtc.toISOString().slice(0, 13) + ':00';
+  const aqIndex = bundle.aq?.hourly?.time?.indexOf(gmtStamp) ?? -1;
+
+  const azIndex = azimuths.indexOf(azimuthDeg);
+  const nRay = RAY_DISTANCES_KM.length - 1;
+  const siteLat = site.latitude ?? bundle.latitude;
+  const siteLon = site.longitude ?? bundle.longitude;
+
+  const points = [{
+    lat: siteLat, lon: siteLon, distanceKm: 0, sample: site,
+  }];
+  const raySamples = [];
+  if (azIndex >= 0 && rays.length === azimuths.length * nRay) {
+    for (let i = 0; i < nRay; i++) {
+      const s = rays[azIndex * nRay + i];
+      raySamples.push({
+        lat: s.latitude, lon: s.longitude, sample: s,
+        distanceKm: haversineKm(siteLat, siteLon, s.latitude, s.longitude),
+      });
+    }
+    raySamples.sort((a, b) => a.distanceKm - b.distanceKm);
+    points.push(...raySamples);
+  }
+
+  // ---- 地形仰角
+  let horizonDeg = 0;
+  let blockingDistanceKm = null;
+  let originElevationM = site.elevation ?? 0;
+  const nTerrain = TERRAIN_DISTANCES_KM.length + 1;
+  const elev = terrain?.elevation;
+  if (Array.isArray(elev) && elev.length === terrainCoords.length) {
+    originElevationM = elev[0] ?? originElevationM;
+    horizonDeg = dipAngleDeg(originElevationM);
+    const R_EFF = 6371.0 * 1000 * 1.17;
+    const base = azIndex >= 0 ? azIndex * nTerrain + 1 : 1;
+    for (let i = 0; i < TERRAIN_DISTANCES_KM.length; i++) {
+      const e = elev[base + i];
+      if (e === null || e === undefined) continue;
+      const d = TERRAIN_DISTANCES_KM[i];
+      const drop = (d * 1000) ** 2 / (2 * R_EFF);
+      const alpha = Math.atan2(e - originElevationM - drop, d * 1000) * 180 / Math.PI;
+      if (alpha > horizonDeg) {
+        horizonDeg = alpha;
+        blockingDistanceKm = d;
+      }
+    }
+  }
+
+  // ---- 气溶胶
+  let aod = AOD_FALLBACK;
+  let aodSource = 'fallback';
+  const aodArr = bundle.aq?.hourly?.aerosol_optical_depth;
+  if (Array.isArray(aodArr) && aqIndex >= 0 && typeof aodArr[aqIndex] === 'number') {
+    aod = aodArr[aqIndex];
+    aodSource = 'cams';
+  }
+
+  // ---- 当前小时的微气候
+  const nowStamp = new Date(nowUtc.getTime() + utcOffsetHours * 3600e3).toISOString();
+  const nowKey = `${nowStamp.slice(0, 10)}T${nowStamp.slice(11, 13)}:00`;
+  const nowIndex = site.hourly.time.indexOf(nowKey);
+  const ci = nowIndex >= 0 ? nowIndex : timeIndex;
+  const humidity = valueAt(site, 'relative_humidity_2m', MODELS[0], ci);
+  const gfsVisibilityM = valueAt(site, 'visibility', 'gfs_seamless', ci);
+  const aqNow = bundle.aq?.hourly?.european_aqi;
+  const pmNow = bundle.aq?.hourly?.pm2_5;
+  // AQI 与微气候的其它字段都取「当前小时」。旧版用 aqIndex（事件时刻的 GMT 小时），
+  // 明早/明晚的事件可能落在 AQ 的 72 小时窗口边缘或形状不同的时间轴上，
+  // 导致 AQI 恒为 null（实测广州塔 climate.aqi = null）。
+  // AQ 请求用 timezone=GMT，时间字符串是 GMT 小时（无 Z）。
+  // nowKey 是当地小时，不能直接拿来索引 AQ 数组——必须用 GMT 的当前小时。
+  const gmtNowKey = nowUtc.toISOString().slice(0, 13) + ':00';
+  const aqCi = bundle.aq?.hourly?.time?.indexOf(gmtNowKey) ?? -1;
+  const climate = {
+    temperatureC: valueAt(site, 'temperature_2m', MODELS[0], ci),
+    weatherText: weatherTextFromModels(site, ci),
+    humidity,
+    windSpeedMs: (() => {
+      const v = valueAt(site, 'wind_speed_10m', MODELS[0], ci);
+      return v === null ? null : v / 3.6;
+    })(),
+    visibilityKm: visibilityFromAod(aod, humidity === null ? null : humidity / 100),
+    gfsVisibilityM,
+    aqi: Array.isArray(aqNow) && aqCi >= 0 && typeof aqNow[aqCi] === 'number' ? aqNow[aqCi] : null,
+    pm25: Array.isArray(pmNow) && aqCi >= 0 && typeof pmNow[aqCi] === 'number' ? pmNow[aqCi] : null,
+  };
+
+  // ---- 三套模型各自的光路点
+  const modelPoints = {};
+  for (const model of MODELS) {
+    let anyCloud = false;
+    const pts = points.map((p) => {
+      const idx = p.sample === site ? timeIndex : gmtIndex(p.sample, whenUtc);
+      const cl = idx >= 0 ? valueAt(p.sample, 'cloud_cover_low', model, idx) : null;
+      const cm = idx >= 0 ? valueAt(p.sample, 'cloud_cover_mid', model, idx) : null;
+      const ch = idx >= 0 ? valueAt(p.sample, 'cloud_cover_high', model, idx) : null;
+      if (cl !== null || cm !== null || ch !== null) anyCloud = true;
+      return {
+        distanceKm: p.distanceKm,
+        cloudLow: Math.max(0, Math.min(1, (cl ?? 0) / 100)),
+        cloudMid: Math.max(0, Math.min(1, (cm ?? 0) / 100)),
+        cloudHigh: Math.max(0, Math.min(1, (ch ?? 0) / 100)),
+        precipitationMm: (idx >= 0 ? valueAt(p.sample, 'precipitation', model, idx) : null) ?? 0,
+      };
+    });
+    modelPoints[model] = anyCloud ? pts : null;
+    if (!anyCloud) warnings.push(`${MODEL_LABELS[model]} 未返回可用的光路云量`);
+  }
+
+  return {
+    latitude: bundle.latitude,
+    longitude: bundle.longitude,
+    utcOffsetHours,
+    timeIndex,
+    elevationM: site.elevation ?? originElevationM,
+    originElevationM,
+    horizonDeg,
+    dipDeg: dipAngleDeg(originElevationM),
+    blockingDistanceKm,
+    aod,
+    aodSource,
+    aodPending: bundle.aodPending,
+    pressureHpa: valueAt(site, 'surface_pressure', MODELS[0], timeIndex),
+    climate,
+    modelPoints,
+    warnings,
+    fromCache: !!bundle.fromCache,
+  };
+}
+
+/** 对单个模型跑光路积分；该模型无数据时返回 null。 */
+export function raymarchForModel(model, site, sunElevationDeg) {
+  const pts = site.modelPoints?.[model];
+  if (!pts) return null;
+  return raymarch(sunElevationDeg, pts, site.horizonDeg, site.originElevationM);
+}

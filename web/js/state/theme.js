@@ -1,0 +1,297 @@
+/**
+ * 主题状态机：默认浅色 + 天色连续插值。
+ *
+ * 第 1 节：默认锁定浅色
+ * --------------------
+ * 旧版"自动"模式按太阳高度角切 surface（白天浅、傍晚深），用户 17:41
+ * 打开看到深色，以为是浅色模式崩坏。
+ *
+ * 现在 surface 默认锁定 light，不再随时间自动切 dark。
+ * 切换器只有 浅色 / 深色 两档，手动值存 localStorage。
+ *
+ * 第 2 节：天色连续插值，不跳档
+ * ------------------------------
+ * 旧版 data-sky 是 6 个离散档，档位切换时 --accent 立刻换值，视觉上硬跳。
+ *
+ * 现在按太阳高度角在色锚点之间做 RGB 线性插值，直接写内联样式；
+ * CSS 侧用 @property 注册变量并加 transition，交给浏览器补间。
+ *
+ * 保留 data-sky 属性做调试与 CSS 兜底，值由插值结果对应的档位决定。
+ */
+
+/** localStorage 键。 */
+const STORAGE_KEY = 'afterglow.theme-mode';
+
+/** 两档模式（自动档已按第 1 节移除）。 */
+export const MODES = ['light', 'dark'];
+
+/** 模式显示名。 */
+export const MODE_LABELS = {
+  light: '浅色',
+  dark: '深色',
+};
+
+/** 默认模式：浅色。 */
+const DEFAULT_MODE = 'light';
+
+/**
+ * 色锚点：太阳高度角（度）→ accent 颜色。
+ *
+ * 相邻锚点之间按 h 做 RGB 线性插值。
+ */
+export const COLOR_ANCHORS = [
+  { h: -18, rgb: [0x8E, 0x7A, 0xA8] }, // 深夜紫
+  { h: -6, rgb: [0xB9, 0x6A, 0x8C] },  // 暮光
+  { h: -2, rgb: [0xE0, 0x8A, 0x3C] },  // 落日金
+  { h: 3, rgb: [0xE0, 0x86, 0x63] },   // 日出橘
+  { h: 10, rgb: [0xD9, 0x77, 0x57] },  // 基准陶土
+  { h: 30, rgb: [0xD9, 0x77, 0x57] },  // 白昼
+];
+
+/** 档位边界（仅用于 data-sky 调试属性与 CSS 兜底）。 */
+const BANDS = [
+  { key: 'night', lo: -90, hi: -18 },
+  { key: 'astro', lo: -18, hi: -12 },
+  { key: 'nautical', lo: -12, hi: -6 },
+  { key: 'blue', lo: -6, hi: -3 },
+  { key: 'civil', lo: -3, hi: 0 },
+  { key: 'golden', lo: 0, hi: 6 },
+  { key: 'day', lo: 6, hi: 30 },
+  { key: 'noon', lo: 30, hi: 90 },
+];
+
+/** 档位中文名。 */
+export const BAND_LABELS = {
+  night: '深夜', astro: '天文昏影', nautical: '航海昏影', blue: '蓝调时刻',
+  civil: '民用昏影', golden: '黄金时刻', day: '白天', noon: '正午',
+};
+
+/** 太阳高度角 → 档位名。 */
+export function bandOf(elevationDeg) {
+  if (!Number.isFinite(elevationDeg)) return 'day';
+  for (const b of BANDS) {
+    if (elevationDeg >= b.lo && elevationDeg < b.hi) return b.key;
+  }
+  return elevationDeg < -18 ? 'night' : 'noon';
+}
+
+/**
+ * 太阳高度角 + 方位角 → data-sky 值（调试与兜底用）。
+ */
+export function skyFromSun(elevationDeg, azimuthDeg) {
+  const band = bandOf(elevationDeg);
+  if (band === 'night' || band === 'noon' || band === 'day') return band;
+  if (!Number.isFinite(azimuthDeg)) return `${band}-dusk`;
+  const az = ((azimuthDeg % 360) + 360) % 360;
+  return az <= 180 ? `${band}-dawn` : `${band}-dusk`;
+}
+
+/**
+ * 太阳高度角 → accent 的 RGB（连续插值）。
+ *
+ * @param {number} h 太阳高度角（度）
+ * @returns {[number, number, number]} 0~255
+ */
+export function accentRgbAt(h) {
+  if (!Number.isFinite(h)) return COLOR_ANCHORS[4].rgb.slice();
+  const A = COLOR_ANCHORS;
+  // 低于最低锚点：夹住
+  if (h <= A[0].h) return A[0].rgb.slice();
+  // 高于最高锚点：夹住
+  if (h >= A[A.length - 1].h) return A[A.length - 1].rgb.slice();
+  // 找所在区间
+  for (let i = 0; i < A.length - 1; i++) {
+    const p = A[i];
+    const q = A[i + 1];
+    if (h >= p.h && h <= q.h) {
+      const span = q.h - p.h;
+      const t = span === 0 ? 0 : (h - p.h) / span;
+      return [
+        Math.round(p.rgb[0] + (q.rgb[0] - p.rgb[0]) * t),
+        Math.round(p.rgb[1] + (q.rgb[1] - p.rgb[1]) * t),
+        Math.round(p.rgb[2] + (q.rgb[2] - p.rgb[2]) * t),
+      ];
+    }
+  }
+  return A[4].rgb.slice();
+}
+
+/** RGB 数组 → `rgb(r, g, b)`。 */
+const rgbStr = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+
+/**
+ * 创建主题状态机。
+ *
+ * @param {Object} opts
+ * @param {HTMLElement} opts.root
+ * @param {Function} [opts.onSurfaceChange]
+ * @returns {Object}
+ */
+export function createTheme({ root, onSurfaceChange, onRedraw }) {
+  let mode = DEFAULT_MODE;
+  let elevationDeg = NaN;
+  let azimuthDeg = NaN;
+  let surface = DEFAULT_MODE;
+  let sky = 'day';
+  let pollTimer = null;
+  let sunProvider = null;
+
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    // 旧值 'auto' 已废弃，按默认浅色处理
+    if (saved && MODES.includes(saved)) mode = saved;
+  } catch {
+    /* 隐私模式下 localStorage 可能不可用 */
+  }
+
+  /** 切换落地后通知外部重绘地图（底图显隐切换后强制一帧重绘）。 */
+  const notifyRedraw = () => {
+    if (typeof onRedraw === 'function') {
+      try {
+        onRedraw();
+      } catch {
+        /* 重绘失败不影响主题切换 */
+      }
+    }
+  };
+
+  /** 把插值结果写进 CSS 变量。 */
+  const applyTint = () => {
+    const c = accentRgbAt(elevationDeg);
+    const [r, g, b] = c;
+    root.style.setProperty('--accent', rgbStr(c));
+    root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.16)`);
+    root.style.setProperty('--glow', `rgba(${r}, ${g}, ${b}, 0.14)`);
+  };
+
+  const apply = () => {
+    const nextSurface = mode;
+    const nextSky = skyFromSun(elevationDeg, azimuthDeg);
+    const surfaceChanged = nextSurface !== surface;
+    surface = nextSurface;
+    sky = nextSky;
+    root.setAttribute('data-surface', surface);
+    root.setAttribute('data-sky', sky);
+    // 手机状态栏颜色跟着走。旧版用 media="(prefers-color-scheme)"，
+    // 系统是深色时状态栏就是黑的，跟站内选了什么无关。
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.removeAttribute('media');
+      meta.setAttribute('content', surface === 'dark' ? '#171614' : '#FAF9F5');
+    }
+    applyTint();
+    if (surfaceChanged && onSurfaceChange) onSurfaceChange(surface);
+  };
+
+  return {
+    getMode: () => mode,
+    getSurface: () => surface,
+    getSky: () => sky,
+    getBand: () => bandOf(elevationDeg),
+    getElevation: () => elevationDeg,
+
+    /** 设定模式（light / dark）。 */
+    setMode(next) {
+      if (!MODES.includes(next)) return;
+      mode = next;
+      try {
+        localStorage.setItem(STORAGE_KEY, mode);
+      } catch {
+        /* 忽略 */
+      }
+      apply();
+    },
+
+    /** 太阳位置变化时调用。 */
+    setSun(elev, az) {
+      if (Number.isFinite(elev)) elevationDeg = elev;
+      if (Number.isFinite(az)) azimuthDeg = az;
+      apply();
+    },
+
+    /** 只更新高度角（兼容旧调用）。 */
+    setElevation(deg) {
+      this.setSun(deg, azimuthDeg);
+    },
+
+    /**
+     * 启动 60 秒轮询：太阳高度角变化才重算，交给 CSS transition 补间。
+     *
+     * 不要每帧重算。
+     */
+    startPolling(provider) {
+      sunProvider = provider;
+      const tick = () => {
+        if (!sunProvider) return;
+        try {
+          const s = sunProvider();
+          if (s && Number.isFinite(s.elevation)) this.setSun(s.elevation, s.azimuth);
+        } catch {
+          /* 取不到太阳位置就保持当前色调 */
+        }
+      };
+      tick();
+      pollTimer = setInterval(tick, 60000);
+    },
+
+    stopPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = null;
+    },
+
+    /** 手动刷新。 */
+    refresh: apply,
+
+    /**
+     * 切换主题（轻量化交叉淡化）。
+     *
+     * 旧实现用 document.startViewTransition 做圆形扩散。实测（screencast 逐帧）
+     * 整页截屏会把 WebGL 地球冻成静态图：点击后球心像素约 300ms 不变，
+     * 过渡播完才跳到新底图；截屏还会触发 GPU ReadPixels 卡顿。
+     *
+     * 现在：
+     * 1. 同一帧内加 `theme-switching` 类并落地状态——地图底图图层、天空、
+     *    容器底色由 controller.setSurface 立即切换，不等任何动画。
+     * 2. 玻璃层靠 CSS（tokens.css 第 5 层 + motion.css 3.1）盖住旧底色再淡出，
+     *    文字与边框的过渡时长在切换窗口内统一压到 --dur-switch。
+     * 3. 下一帧移除类名，淡出开始；再下一帧 resolve，调用方此时同步控件状态。
+     *
+     * @param {HTMLElement} _originEl 旧版扩散圆心；现保留参数以兼容调用方，不再使用
+     * @param {'light'|'dark'} [target] 目标模式；不传则切到另一档
+     */
+    async switchWithTransition(_originEl, target) {
+      const next = MODES.includes(target) ? target : (mode === 'light' ? 'dark' : 'light');
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const performSwitch = () => {
+        root.classList.add('theme-switching');
+        mode = next;
+        try {
+          localStorage.setItem(STORAGE_KEY, mode);
+        } catch {
+          /* 忽略 */
+        }
+        apply();
+      };
+
+      performSwitch();
+      if (reduce) {
+        root.classList.remove('theme-switching');
+        notifyRedraw();
+        return next;
+      }
+
+      // 两帧：第一帧 ::before 以 opacity 1 盖住旧底色，第二帧移除类名开始淡出
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            root.classList.remove('theme-switching');
+            resolve();
+          });
+        });
+      });
+      notifyRedraw();
+      return next;
+    },
+  };
+}

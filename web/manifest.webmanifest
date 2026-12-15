@@ -1,0 +1,21 @@
+{
+  "name": "afterglow · 朝霞与晚霞预报",
+  "short_name": "afterglow",
+  "description": "点击地图任意机位，实时推演 400 公里光路上的云层遮挡，三套数值模型独立评分。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait-primary",
+  "background_color": "#FAF9F5",
+  "theme_color": "#D97757",
+  "categories": ["photo", "weather", "utilities"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23FAF9F5'/%3E%3Ccircle cx='256' cy='256' r='168' fill='%23D97757'/%3E%3Crect x='56' y='238' width='400' height='36' fill='%23FAF9F5'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

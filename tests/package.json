@@ -1,0 +1,27 @@
+{
+  "name": "afterglow",
+  "version": "1.0.0",
+  "description": "**朝霞与晚霞预报引擎。** 从 15 个数据中心的数值预报出发，用物理驱动的辐射传输与云层几何模型，推演任意地点的朝霞与晚霞 —— 会是什么颜色、值不值得出门、几点出门。",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sysyqy/afterglow.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/sysyqy/afterglow/issues"
+  },
+  "homepage": "https://github.com/sysyqy/afterglow#readme",
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}

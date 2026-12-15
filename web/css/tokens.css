@@ -1,0 +1,372 @@
+/* ==========================================================================
+   第 2 节：注册可 transition 的颜色变量
+   --------------------------------------------------------------------------
+   @property 让 CSS 变量本身可 transition，天色变化时由浏览器补间，
+   而不是档位硬跳。不支持的浏览器退化为硬切，可接受。
+   ========================================================================== */
+
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #D97757;
+}
+
+@property --accent-soft {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(217, 119, 87, 0.16);
+}
+
+@property --glow {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(217, 119, 87, 0.14);
+}
+
+/* ==========================================================================
+   设计令牌：颜色、液态玻璃、字体、阴影、动效曲线
+   --------------------------------------------------------------------------
+   双层解耦主题：
+     data-surface="light" | "dark"   表面可读层（决定玻璃基底与文字对比度）
+     data-sky="dawn|sunrise|day|golden|twilight|night"   天色氛围层（只管柔光与强调色）
+
+   两层彻底分离：深夜强开浅色依然清爽通透，正午强开深色依然护眼柔和。
+   data-sky 永远只改 --accent 与 --glow，绝不动 --text / --surface。
+   ========================================================================== */
+
+:root {
+  /* ---------------------------------------------------------------- 字体 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+
+  /* ---------------------------------------------------------------- 字号 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --text-4xl: 3rem;
+
+  /* ---------------------------------------------------------------- 间距 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* ---------------------------------------------------------------- 圆角 */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* ---------------------------------------------------------------- 动效 */
+  /* iOS 阻尼曲线：面板展开、时段切换、抽屉拖拽统一用它 */
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  /* 降级过渡曲线（不支持 View Transitions 时） */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 0.18s;
+  --dur-base: 0.32s;
+  --dur-slow: 0.45s;
+
+  /* ---------------------------------------------------------------- 层级 */
+  /* 第 2 节：天色变量由浏览器补间，1.2s 线性（锚点间已是线性插值） */
+  transition:
+    --accent var(--tint-dur, 1.2s) linear,
+    --accent-soft var(--tint-dur, 1.2s) linear,
+    --glow var(--tint-dur, 1.2s) linear;
+
+  --z-map: 1;
+  --z-overlay: 20;
+  --z-panel: 30;
+  --z-drawer: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+
+  /* ---------------------------------------------------------------- 玻璃底色渐变本体
+     两套表面各持一份，通过下面的 --glass-*-bg / --glass-*-bg-other 引用；
+     主题切换时把"另一套"盖在玻璃层上淡出（motion.css 3.1）。 */
+  /* 底图换成卫星影像后，原来的透明度（中段 .30/.34）透得太厉害，
+     卫星纹理直接透上来，正文和浅色小字看不清（实测截图）。
+     提高中段到 .74/.80：既要保留玻璃的透光感，也要保证正文对比度 ≥ 4.5:1。 */
+  --grad-glass-light: linear-gradient(155deg, rgba(255,255,255,.86) 0%, rgba(250,249,245,.74) 48%, rgba(226,220,206,.80) 100%);
+  --grad-glass-light-raised: linear-gradient(155deg, rgba(255,255,255,.90) 0%, rgba(250,249,245,.80) 48%, rgba(226,220,206,.84) 100%);
+  --grad-glass-dark: linear-gradient(155deg, rgba(58,56,52,.86) 0%, rgba(23,22,20,.80) 48%, rgba(41,151,255,.14) 100%);
+  --grad-glass-dark-raised: linear-gradient(155deg, rgba(72,70,64,.90) 0%, rgba(30,29,27,.84) 48%, rgba(41,151,255,.18) 100%);
+}
+
+/* ==========================================================================
+   表面层：light
+   温润微暖米白玻璃 + 深炭墨文字，避免刺眼纯白
+   ========================================================================== */
+
+[data-surface="light"] {
+  --surface: rgba(250, 249, 245, 0.72);
+  --surface-solid: #FAF9F5;
+  --surface-raised: rgba(255, 255, 255, 0.86);
+  --surface-sunken: rgba(29, 28, 26, 0.05);
+
+  --text: #1D1C1A;
+  --text-secondary: #55524A;
+  /* 旧值 #8A867C 在米白底上不足 4.5:1 */
+  --text-tertiary: #6E6A60;
+  --text-on-accent: #FFFFFF;
+
+  --border: rgba(29, 28, 26, 0.08);
+  --border-strong: rgba(29, 28, 26, 0.16);
+  --highlight: rgba(255, 255, 255, 0.22);
+
+  --shadow-sm: 0 2px 8px rgba(29, 28, 26, 0.06);
+  --shadow-md: 0 8px 24px rgba(29, 28, 26, 0.09);
+  --shadow-lg: 0 18px 48px rgba(29, 28, 26, 0.12);
+
+  --map-bg: #e9e9eb;
+
+  /* 第 6.1 节：玻璃容器四层令牌（渐变本体定义在 :root 的 --grad-glass-* 里） */
+  --glass-surface-bg: var(--grad-glass-light);
+  --glass-raised-bg: var(--grad-glass-light-raised);
+  /* 另一套表面的同名底色：主题切换时盖在玻璃层上淡出，代替 View Transition 做交叉淡化 */
+  --glass-surface-bg-other: var(--grad-glass-dark);
+  --glass-raised-bg-other: var(--grad-glass-dark-raised);
+  --glass-border: rgba(255,255,255,.70);
+  --glass-border-strong: rgba(255,255,255,.86);
+  --glass-highlight: rgba(255,255,255,.96);
+  --glass-ambient: rgba(217,119,87,.12);
+
+  /* 第 4 节：液态玻璃滑块令牌（抄个人主页第 56~67 行） */
+  /* 轨道加深：旧值 .17/.11 在卫星影像上几乎看不见，浅深两个按钮都糊成一片 */
+  /* 主题开关轨道：卫星影像底图花，半透明底会让「浅色/深色」两个字糊进背景。
+     用接近实色的浅灰底（0.92）并保持一点透光感。 */
+  --glass-track: linear-gradient(180deg, rgba(246,244,238,.92) 0%, rgba(236,233,226,.88) 100%);
+  --glass-track-border: rgba(255,255,255,.72);
+  --glass-track-shadow: inset 0 1.5px 3px rgba(15,23,42,.08), 0 1px 0 rgba(255,255,255,.75);
+  --glass-pill-bg: linear-gradient(155deg, rgba(255,255,255,.92) 0%, rgba(255,255,255,.74) 48%, rgba(210,232,255,.82) 100%);
+  --glass-pill-border: rgba(255,255,255,.82);
+  --glass-pill-shadow:
+    inset 0 1.5px 1px rgba(255,255,255,.96),
+    inset 0 -1.5px 3px rgba(0,113,227,.18),
+    0 4px 14px rgba(0,82,180,.13),
+    0 1px 3px rgba(15,23,42,.08);
+  --glass-pill-sheen: linear-gradient(180deg, rgba(255,255,255,.76) 0%, rgba(255,255,255,0) 100%);
+}
+
+/* ==========================================================================
+   表面层：dark
+   柔和暖炭黑玻璃 + 柔暖白文字，避免死黑
+   ========================================================================== */
+
+[data-surface="dark"] {
+  --surface: rgba(23, 22, 20, 0.72);
+  --surface-solid: #171614;
+  --surface-raised: rgba(38, 37, 34, 0.86);
+  --surface-sunken: rgba(244, 242, 236, 0.06);
+
+  --text: #F4F2EC;
+  --text-secondary: #C4C0B4;
+  /* 旧值 #85817A 在暖炭底上只有 3.45:1，低于 WCAG AA 正文 4.5:1 */
+  --text-tertiary: #9C988E;
+  --text-on-accent: #171614;
+
+  --border: rgba(244, 242, 236, 0.10);
+  --border-strong: rgba(244, 242, 236, 0.20);
+  --highlight: rgba(255, 255, 255, 0.22);
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.46);
+
+  --map-bg: #474749;
+
+  /* 第 6.1 节：玻璃容器四层令牌（深色；渐变本体定义在 :root 的 --grad-glass-* 里） */
+  --glass-surface-bg: var(--grad-glass-dark);
+  --glass-raised-bg: var(--grad-glass-dark-raised);
+  /* 另一套表面的同名底色：主题切换时盖在玻璃层上淡出 */
+  --glass-surface-bg-other: var(--grad-glass-light);
+  --glass-raised-bg-other: var(--grad-glass-light-raised);
+  --glass-border: rgba(255,255,255,.14);
+  --glass-border-strong: rgba(255,255,255,.22);
+  --glass-highlight: rgba(255,255,255,.34);
+  --glass-ambient: rgba(41,151,255,.16);
+
+  /* 第 4 节：液态玻璃滑块令牌（抄个人主页第 114~124 行） */
+  --glass-track: linear-gradient(180deg, rgba(44,42,38,.92) 0%, rgba(34,32,29,.88) 100%);
+  --glass-track-border: rgba(255,255,255,.10);
+  --glass-track-shadow: inset 0 1.5px 4px rgba(0,0,0,.42);
+  --glass-pill-bg: linear-gradient(155deg, rgba(255,255,255,.30) 0%, rgba(255,255,255,.18) 48%, rgba(90,170,255,.34) 100%);
+  --glass-pill-border: rgba(255,255,255,.32);
+  --glass-pill-shadow:
+    inset 0 1.5px 1px rgba(255,255,255,.52),
+    inset 0 -1.5px 3px rgba(41,151,255,.28),
+    0 6px 18px rgba(0,0,0,.44);
+  --glass-pill-sheen: linear-gradient(180deg, rgba(255,255,255,.36) 0%, rgba(255,255,255,0) 100%);
+}
+
+/* ==========================================================================
+   天色氛围层：只改强调色与柔光，绝不动可读性
+   基准强调色是落日陶土橘红 #D97757
+   ========================================================================== */
+
+[data-sky="dawn"] {
+  --accent: #C7748E;
+  --accent-soft: rgba(199, 116, 142, 0.16);
+  --glow: rgba(199, 116, 142, 0.20);
+}
+
+[data-sky="sunrise"] {
+  --accent: #E08663;
+  --accent-soft: rgba(224, 134, 99, 0.16);
+  --glow: rgba(224, 134, 99, 0.22);
+}
+
+[data-sky="day"] {
+  --accent: #D97757;
+  --accent-soft: rgba(217, 119, 87, 0.14);
+  --glow: rgba(217, 119, 87, 0.12);
+}
+
+[data-sky="golden"] {
+  --accent: #E08A3C;
+  --accent-soft: rgba(224, 138, 60, 0.18);
+  --glow: rgba(224, 138, 60, 0.28);
+}
+
+[data-sky="twilight"] {
+  --accent: #B96A8C;
+  --accent-soft: rgba(185, 106, 140, 0.16);
+  --glow: rgba(185, 106, 140, 0.22);
+}
+
+[data-sky="night"] {
+  --accent: #8E7AA8;
+  --accent-soft: rgba(142, 122, 168, 0.14);
+  --glow: rgba(142, 122, 168, 0.10);
+}
+
+/* 未设置 data-sky 时的兜底 */
+:root:not([data-sky]) {
+  --accent: #D97757;
+  --accent-soft: rgba(217, 119, 87, 0.14);
+  --glow: rgba(217, 119, 87, 0.12);
+}
+
+/* ==========================================================================
+   语义色：与天色无关，恒定
+   ========================================================================== */
+
+:root {
+  --good: #4E9A6B;
+  --warn: #D99A3C;
+  --bad: #C85A4A;
+
+  --good-soft: rgba(78, 154, 107, 0.14);
+  --warn-soft: rgba(217, 154, 60, 0.14);
+  --bad-soft: rgba(200, 90, 74, 0.14);
+}
+
+/* ==========================================================================
+   液态玻璃材质
+   ========================================================================== */
+
+/* ==========================================================================
+   第 6.1 节：液态玻璃四层材质
+   --------------------------------------------------------------------------
+   1. 基底：155° 三段渐变（亮 → 透 → 环境色），不要纯色半透明
+   2. 顶部高光：inset 0 1.5px 1px 白色内阴影，模拟上沿折射
+   3. 底部环境色：inset 0 -1.5px 3px 带色调内阴影，模拟下沿透出的环境色
+   4. 外投影：两层（近处紧的 + 远处散的）
+   ========================================================================== */
+
+.glass {
+  /* 主题切换交叉淡化需要 ::before 定位在本元素内，并把它压在内容之下 */
+  position: relative;
+  isolation: isolate;
+  /* 1. 基底 */
+  background: var(--glass-surface-bg);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  /* 2 + 3 + 4 */
+  box-shadow:
+    inset 0 1.5px 1px var(--glass-highlight),
+    inset 0 -1.5px 3px var(--glass-ambient),
+    var(--shadow-md);
+}
+
+.glass-raised {
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-raised-bg);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow:
+    inset 0 1.5px 1px var(--glass-highlight),
+    inset 0 -1.5px 3px var(--glass-ambient),
+    var(--shadow-lg);
+}
+
+/* 5. 另一套表面的底色层：平时完全透明；切换时先盖住（显示"上一套"颜色）再淡出。
+   渐变无法被 transition，所以用这层做交叉淡化（规则见 motion.css 3.1）。 */
+.glass::before,
+.glass-raised::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-surface-bg-other);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-switch, 0.36s) var(--ease-out);
+}
+
+.glass-raised::before {
+  background: var(--glass-raised-bg-other);
+}
+
+/* 小控件用更强的饱和度与对比度 */
+.btn,
+.segmented,
+.search-input,
+.climate-capsule,
+.satellite-bar {
+  backdrop-filter: blur(16px) saturate(210%) contrast(1.06);
+  -webkit-backdrop-filter: blur(16px) saturate(210%) contrast(1.06);
+}
+
+/* ==========================================================================
+   数字与坐标强制等宽，避免跳动
+   ========================================================================== */
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* ==========================================================================
+   无障碍：尊重用户的减少动效偏好
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0.01s;
+    --dur-base: 0.01s;
+    --dur-slow: 0.01s;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01s !important;
+    scroll-behavior: auto !important;
+  }
+}
