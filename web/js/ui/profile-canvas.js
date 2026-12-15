@@ -17,8 +17,8 @@
  */
 
 import {
-  CLOUD_BASE_KM, CLOUD_TOP_KM, segmentTransmittance,
-} from '../core/raymarch.js?v=202612152330';
+  CLOUD_BASE_KM, CLOUD_TOP_KM, segmentTransmittance, rayHeightKm,
+} from '../core/raymarch.js?v=202612160301';
 
 /**
  * 颜色字符串 + 透明度 → `rgba()`。
@@ -203,17 +203,21 @@ export function createProfileCanvas({ canvas, tip }) {
     const elev = data.sunElevationDeg;
     const alpha = data.horizonDeg || 0;
     const effElev = elev - alpha;
-    // 光束在 0 km 处的高度（km），沿太阳方向向远处逐渐贴近地面
-    const beamH0 = beamHeightAt(effElev, 0);
-    const beamH1 = beamHeightAt(effElev, MAX_DISTANCE_KM);
+    // 光束切线：球面几何下是一条曲线（远处受光高度升高），沿 400 km 采样绘制
     const g = ctx.createLinearGradient(xOf(0), 0, xOf(MAX_DISTANCE_KM), 0);
     g.addColorStop(0, toRgba(accent, 0.4));
     g.addColorStop(1, toRgba(accent, 0.03));
     ctx.strokeStyle = g;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(xOf(0), yOf(beamH0));
-    ctx.lineTo(xOf(MAX_DISTANCE_KM), yOf(beamH1));
+    const STEPS = 64;
+    for (let i = 0; i <= STEPS; i++) {
+      const d = MAX_DISTANCE_KM * (i / STEPS);
+      const hKm = beamHeightAt(effElev, d);
+      const px = xOf(d);
+      const py = yOf(hKm);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
     ctx.stroke();
 
     // ---- 观测者
@@ -237,13 +241,17 @@ export function createProfileCanvas({ canvas, tip }) {
     }
   };
 
-  /** 光束在距离 d 处的海拔（km，相对海平面）。 */
+  /**
+   * 光束在距离 d 处的海拔（km，相对海平面）。
+   *
+   * 必须用 raymarch 的球面切线几何 rayHeightKm，不能用平面近似 d·sin(elev)：
+   * 日出/日落时 effElev ≈ -0.833° ≤ 0，平面近似恒为负被 max(0,…) 压成 0，
+   * 橙色切线贴死海平面，悬停透射率恒报 100%（审计 #3）。
+   */
   function beamHeightAt(effElevDeg, d) {
-    const r = R_EARTH;
-    const rad = effElevDeg * Math.PI / 180;
-    // 沿光束方向走 d km，抬升 d·sin(elev)，同时地面下沉
-    const lift = d * Math.sin(rad);
-    return Math.max(0, lift);
+    // rayHeightKm(sunElevationDeg, distanceKm, horizonAlphaDeg)；
+    // 这里 effElevDeg 已经扣过地平线遮挡，所以 horizonAlphaDeg 传 0
+    return rayHeightKm(effElevDeg, d, 0);
   }
 
   /** 找最近的光路点。 */
@@ -264,6 +272,7 @@ export function createProfileCanvas({ canvas, tip }) {
     if (!tip || !model?.points?.[idx]) return;
     const p = model.points[idx];
     const beam = beamHeightAt((model.sunElevationDeg || 0) - (model.horizonDeg || 0), p.distanceKm);
+    void R_EARTH;
     const t = segmentTransmittance(p.cloudLow, p.cloudMid, p.cloudHigh, p.precipitationMm, beam);
     const pct = (v) => `${Math.round(v * 100)}%`;
     tip.innerHTML = `

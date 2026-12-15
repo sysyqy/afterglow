@@ -7,7 +7,7 @@
  * 分辨率 1080×1920（2x），导出时按 devicePixelRatio 保持清晰。
  */
 
-import { CLOUD_BASE_KM, CLOUD_TOP_KM } from '../core/raymarch.js?v=202612152330';
+import { CLOUD_BASE_KM, CLOUD_TOP_KM } from '../core/raymarch.js?v=202612160301';
 
 /** 海报尺寸。 */
 const W = 1080;
@@ -38,6 +38,19 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+/** 按 WCAG 相对亮度判断浅色（用于决定色卡上文字用深还是浅）。 */
+function isLightHex(hex) {
+  const m = /^#?([\da-f]{6})$/i.exec(hex || '');
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const toLin = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const L = 0.2126 * toLin((n >> 16) & 255) + 0.7152 * toLin((n >> 8) & 255) + 0.0722 * toLin(n & 255);
+  return L > 0.45;
+}
+
 /** 文字自动换行绘制。 */
 function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 99) {
   const chars = Array.from(text);
@@ -52,12 +65,16 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 99) {
       curY += lineHeight;
       lines++;
       if (lines >= maxLines - 1) {
-        // 最后一行截断加省略号
+        // 只有确实还有剩余字符放不下时才加省略号；剩余恰好放得下就原样画
         let rest = chars.slice(i).join('');
-        while (ctx.measureText(rest + '…').width > maxWidth && rest.length > 1) {
-          rest = rest.slice(0, -1);
+        const overflow = ctx.measureText(rest).width > maxWidth;
+        if (overflow) {
+          while (ctx.measureText(rest + '…').width > maxWidth && rest.length > 1) {
+            rest = rest.slice(0, -1);
+          }
+          rest += '…';
         }
-        ctx.fillText(rest + '…', x, curY);
+        ctx.fillText(rest, x, curY);
         return curY + lineHeight;
       }
     } else {
@@ -219,10 +236,12 @@ export function renderPoster(vm, slot) {
   const swY = boxY + 200;
   const swW = (W - M * 2 - 28) / 2;
   const swH = 170;
-  ctx.fillStyle = slot.peakColor || '#8A867C';
+  const peakHex = slot.peakColor || '#8A867C';
+  ctx.fillStyle = peakHex;
   roundRect(ctx, M, swY, swW, swH, 28);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.94)';
+  // 浅色底用深色字（WCAG 亮度），否则浅金/浅粉霞光色上看不清白字
+  ctx.fillStyle = isLightHex(peakHex) ? 'rgba(29,28,26,0.92)' : 'rgba(255,255,255,0.94)';
   ctx.font = `600 28px ${FONT_SANS}`;
   ctx.fillText('预测霞光主色', M + 32, swY + 120);
   ctx.font = `400 24px ui-monospace, Consolas, monospace`;
@@ -237,9 +256,10 @@ export function renderPoster(vm, slot) {
   ctx.font = `400 24px ${FONT_SANS}`;
   ctx.fillText(slot.summary?.peakTime || '—', M + swW + 60, swY + 150);
 
-  // ---- 剖面缩略图
+  // ---- 剖面缩略图（做垂直预算：不能压到底部网址水印 H-96）
   const prY = swY + swH + 40;
-  drawProfileThumb(ctx, slot.profilePoints || [], M, prY, W - M * 2, 230);
+  const maxPrH = Math.max(120, (H - 150) - prY);
+  drawProfileThumb(ctx, slot.profilePoints || [], M, prY, W - M * 2, Math.min(230, maxPrH));
   ctx.fillStyle = TERTIARY;
   ctx.font = `500 24px ${FONT_SANS}`;
   ctx.fillText('400 km 垂直大气光路剖面', M, prY + 270);

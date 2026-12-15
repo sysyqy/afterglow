@@ -81,6 +81,38 @@
   cursor: not-allowed;
 }
 
+/* 面板折叠按钮：默认透明、无边框、悬停才显形。
+   旧版 .icon-btn 没有任何样式，浏览器默认按钮（灰底+描边）直接露出来，
+   用户截图里右上角那个"框框"就是它。 */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-ios),
+    color var(--dur-fast) var(--ease-ios);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.icon-btn:hover {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* ==========================================================================
    三态主题分段开关
    ========================================================================== */
@@ -120,7 +152,9 @@
 .segmented-btn[aria-pressed="true"] {
   background: var(--surface-solid);
   color: var(--text);
-  box-shadow: var(--shadow-sm);
+  /* 旧版还有 box-shadow，与 motion.css 的 .theme-pill 液态玻璃滑块叠成双层阴影；
+     .theme-seg 内的按钮由滑块负责，这里只在非主题分段控件生效 */
+  box-shadow: none;
 }
 
 .segmented-btn:focus-visible {
@@ -661,7 +695,8 @@
 
 .timeline-marks {
   position: relative;
-  height: 96px;
+  /* 6 个晨昏标注挤在一起时最多排到第 3 行（row=3），每行 30px + 顶部偏移 */
+  height: 150px;
   margin-top: 10px;
 }
 
@@ -677,8 +712,13 @@
   top: 60px;
 }
 
+.timeline-mark[data-row="3"] {
+  top: 90px;
+}
+
 .timeline-mark[data-row="1"]::before,
-.timeline-mark[data-row="2"]::before {
+.timeline-mark[data-row="2"]::before,
+.timeline-mark[data-row="3"]::before {
   display: none;
 }
 

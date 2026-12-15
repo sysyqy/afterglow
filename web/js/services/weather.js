@@ -11,7 +11,7 @@
  * 内存与 localStorage 各存一份，刷新页面也能直接命中。
  */
 
-import { raymarch } from '../core/raymarch.js?v=202612152330';
+import { raymarch } from '../core/raymarch.js?v=202612160301';
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
@@ -290,8 +290,13 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) return { ...hit.bundle, fromCache: true };
     const local = readLocal(key);
     if (local) {
-      cache.set(key, { at: Date.now(), bundle: local });
-      return { ...local, fromCache: true, aodReady: Promise.resolve() };
+      // aodPending 的缓存不直接用：它锁死了 AOD=fallback 状态 20 分钟，
+      // 后续每次命中都不会重试补拉。改成重新请求一次（AOD 到位后写回的缓存才是完整的）。
+      if (!local.aodPending) {
+        cache.set(key, { at: Date.now(), bundle: local });
+        return { ...local, fromCache: true, aodReady: Promise.resolve(true) };
+      }
+      try { localStorage.removeItem(LS_KEY); } catch { /* 忽略 */ }
     }
   }
 
@@ -356,7 +361,7 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
     });
 
   cache.set(key, { at: Date.now(), bundle });
-  writeLocal(key, bundle);
+  if (!bundle.aodPending) writeLocal(key, bundle);
   return bundle;
 }
 
@@ -401,7 +406,9 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   let horizonDeg = 0;
   let blockingDistanceKm = null;
   let originElevationM = site.elevation ?? 0;
-  const nTerrain = TERRAIN_DISTANCES_KM.length + 1;
+  // 每个方位角在 terrainCoords 里占 TERRAIN_DISTANCES_KM.length 个点（下标 0 是观测点本身）。
+  // 旧版 +1 让第二个方位角整体错位 1 格、末位越界 undefined。
+  const nTerrain = TERRAIN_DISTANCES_KM.length;
   const elev = terrain?.elevation;
   if (Array.isArray(elev) && elev.length === terrainCoords.length) {
     originElevationM = elev[0] ?? originElevationM;
@@ -429,6 +436,16 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
     aod = aodArr[aqIndex];
     aodSource = 'cams';
   }
+  // 微气候（当前小时）的能见度要用当前小时的 AOD，不能拿事件时刻的 aod
+  // 配当前湿度（审计 #20：两套时间混用，能见度与 AQI 口径不一致）。
+  const gmtNowKey = nowUtc.toISOString().slice(0, 13) + ':00';
+  const aqCi = bundle.aq?.hourly?.time?.indexOf(gmtNowKey) ?? -1;
+  let aodNow = AOD_FALLBACK;
+  if (Array.isArray(aodArr) && aqCi >= 0 && typeof aodArr[aqCi] === 'number') {
+    aodNow = aodArr[aqCi];
+  } else if (aodSource === 'cams') {
+    aodNow = aod;
+  }
 
   // ---- 当前小时的微气候
   const nowStamp = new Date(nowUtc.getTime() + utcOffsetHours * 3600e3).toISOString();
@@ -444,8 +461,6 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   // 导致 AQI 恒为 null（实测广州塔 climate.aqi = null）。
   // AQ 请求用 timezone=GMT，时间字符串是 GMT 小时（无 Z）。
   // nowKey 是当地小时，不能直接拿来索引 AQ 数组——必须用 GMT 的当前小时。
-  const gmtNowKey = nowUtc.toISOString().slice(0, 13) + ':00';
-  const aqCi = bundle.aq?.hourly?.time?.indexOf(gmtNowKey) ?? -1;
   const climate = {
     temperatureC: valueAt(site, 'temperature_2m', MODELS[0], ci),
     weatherText: weatherTextFromModels(site, ci),
@@ -454,7 +469,7 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
       const v = valueAt(site, 'wind_speed_10m', MODELS[0], ci);
       return v === null ? null : v / 3.6;
     })(),
-    visibilityKm: visibilityFromAod(aod, humidity === null ? null : humidity / 100),
+    visibilityKm: visibilityFromAod(aodNow, humidity === null ? null : humidity / 100),
     gfsVisibilityM,
     aqi: Array.isArray(aqNow) && aqCi >= 0 && typeof aqNow[aqCi] === 'number' ? aqNow[aqCi] : null,
     pm25: Array.isArray(pmNow) && aqCi >= 0 && typeof pmNow[aqCi] === 'number' ? pmNow[aqCi] : null,
@@ -504,8 +519,8 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
 }
 
 /** 对单个模型跑光路积分；该模型无数据时返回 null。 */
-export function raymarchForModel(model, site, sunElevationDeg) {
+export function raymarchForModel(model, site, sunElevationDeg, eventKind = 'sunset') {
   const pts = site.modelPoints?.[model];
   if (!pts) return null;
-  return raymarch(sunElevationDeg, pts, site.horizonDeg, site.originElevationM);
+  return raymarch(sunElevationDeg, pts, site.horizonDeg, site.originElevationM, { eventKind });
 }

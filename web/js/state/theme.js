@@ -131,7 +131,6 @@ export function createTheme({ root, onSurfaceChange, onRedraw }) {
   let mode = DEFAULT_MODE;
   let elevationDeg = NaN;
   let azimuthDeg = NaN;
-  let surface = DEFAULT_MODE;
   let sky = 'day';
   let pollTimer = null;
   let sunProvider = null;
@@ -143,6 +142,9 @@ export function createTheme({ root, onSurfaceChange, onRedraw }) {
   } catch {
     /* 隐私模式下 localStorage 可能不可用 */
   }
+  // surface 初值必须和已读到的 mode 同源，否则深色首屏先以浅色初始化再切深色，
+  // 会触发一次 onSurfaceChange 与可见闪烁（#19）。
+  let surface = mode;
 
   /** 切换落地后通知外部重绘地图（底图显隐切换后强制一帧重绘）。 */
   const notifyRedraw = () => {
@@ -172,10 +174,10 @@ export function createTheme({ root, onSurfaceChange, onRedraw }) {
     sky = nextSky;
     root.setAttribute('data-surface', surface);
     root.setAttribute('data-sky', sky);
-    // 手机状态栏颜色跟着走。旧版用 media="(prefers-color-scheme)"，
-    // 系统是深色时状态栏就是黑的，跟站内选了什么无关。
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
+    // 手机状态栏颜色跟着走。旧版只改第一条 meta，第二条带
+    // media="(prefers-color-scheme: dark)" 在系统深色时仍会覆盖第一条（#13）。
+    // 全部同步更新并去掉 media。
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
       meta.removeAttribute('media');
       meta.setAttribute('content', surface === 'dark' ? '#171614' : '#FAF9F5');
     }
@@ -220,6 +222,8 @@ export function createTheme({ root, onSurfaceChange, onRedraw }) {
      * 不要每帧重算。
      */
     startPolling(provider) {
+      // 重复初始化不能叠加定时器
+      if (pollTimer) clearInterval(pollTimer);
       sunProvider = provider;
       const tick = () => {
         if (!sunProvider) return;

@@ -261,9 +261,11 @@ def segment_transmittance(
     tau += _cloud_tau(cloud_high, CLOUD_BASE_KM["high"], CLOUD_TOP_KM["high"],
                       ray_height_km, CLOUD_EXTINCTION["high"])
 
-    # 降水在光束所在高度以下都算（雨幡/降水柱）
+    # 降水消光：光束海拔越低、穿过的雨柱越厚；0 km 贴地时取满值。
+    # 旧版直接乘 ray_height_km，在 0 km 时恒为 0（暴雨也不衰减）。
     if precipitation_mm > 0.0 and ray_height_km < CLOUD_TOP_KM["mid"]:
-        tau += PRECIP_EXTINCTION * precipitation_mm * ray_height_km
+        height_factor = max(0.0, 1.0 - ray_height_km / CLOUD_TOP_KM["high"])
+        tau += PRECIP_EXTINCTION * precipitation_mm * height_factor
 
     return math.exp(-tau)
 
@@ -316,7 +318,8 @@ def _local_transmittance(segments: list[RaySegment]) -> float:
     return t
 
 
-def _blocked_reason(points: list[dict], segments: list[RaySegment]) -> tuple[str, str, float | None]:
+def _blocked_reason(points: list[dict], segments: list[RaySegment],
+                    event_kind: str = "sunset") -> tuple[str, str, float | None]:
     """区分两类遮挡并生成对应的白话原因。
 
     返回 ``(遮挡类型, 文案, 遮挡距离km)``。
@@ -357,9 +360,10 @@ def _blocked_reason(points: list[dict], segments: list[RaySegment]) -> tuple[str
         if worst_idx > 0 and lo <= LOCAL_CANVAS_MAX_KM:
             lo = LOCAL_CANVAS_MAX_KM
         hi = p["distance_km"]
+        side = "东侧" if event_kind == "sunrise" else "西侧"
         return (
             BLOCK_UPSTREAM,
-            f"西侧 {lo:.0f}~{hi:.0f} km 处{name}高达 {pct:.0f}%，"
+            f"{side} {lo:.0f}~{hi:.0f} km 处{name}高达 {pct:.0f}%，"
             f"红光在半路被云墙截断，头顶再干净也看不到",
             hi,
         )
@@ -418,6 +422,7 @@ def raymarch(
     points: list[dict],
     horizon_alpha_deg: float = 0.0,
     observer_elevation_m: float = 0.0,
+    event_kind: str = "sunset",
 ) -> RaymarchResult:
     """沿光路积分透射率。
 
@@ -481,7 +486,7 @@ def raymarch(
     if low > LOW_CLOUD_OCCLUSION_THRESHOLD:
         occlusion = max(0.15, occlusion - (low - LOW_CLOUD_OCCLUSION_THRESHOLD) * 2.5)
 
-    block_type, reason, block_d = _blocked_reason(ordered, segments)
+    block_type, reason, block_d = _blocked_reason(ordered, segments, event_kind)
     local_t = _local_transmittance(segments)
 
     return RaymarchResult(

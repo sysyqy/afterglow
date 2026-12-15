@@ -7,17 +7,17 @@
  * Schema 见 docs/viewmodel-schema.md。
  */
 
-import { solarPosition } from '../core/astro.js?v=202612152330';
-import { cloudLightColor, rgbToHex } from '../core/optics.js?v=202612152330';
-import { buildTimeline, raymarchScore, summarizeTimeline } from '../core/raymarch.js?v=202612152330';
+import { solarPosition } from '../core/astro.js?v=202612160301';
+import { cloudLightColor, rgbToHex } from '../core/optics.js?v=202612160301';
+import { buildTimeline, raymarchScore, summarizeTimeline } from '../core/raymarch.js?v=202612160301';
 import {
   buildConsensus, modelOutcome, sunriseAdvanceMinutes,
-} from '../core/scoring.js?v=202612152330';
-import { compass16, compassZh } from '../map/controller.js?v=202612152330';
+} from '../core/scoring.js?v=202612160301';
+import { compass16, compassZh } from '../map/controller.js?v=202612160301';
 import {
   MODELS, MODEL_LABELS, MODEL_WEIGHTS, raymarchForModel,
-} from '../services/weather.js?v=202612152330';
-import { SLOTS } from '../services/slots.js?v=202612152330';
+} from '../services/weather.js?v=202612160301';
+import { SLOTS } from '../services/slots.js?v=202612160301';
 
 /** 本地时区偏移 → 时区标签。 */
 function tzLabel(utcOffsetHours) {
@@ -65,7 +65,7 @@ function buildSlot(slot, site, sunPosition, tz, warnings) {
   // ---- 三模型各自跑完整光路
   const outcomes = [];
   for (const model of MODELS) {
-    const res = raymarchForModel(model, site, pos.elevation);
+    const res = raymarchForModel(model, site, pos.elevation, slot.kind);
     if (!res) {
       outcomes.push(modelOutcome(model, {
         error: `${MODEL_LABELS[model]} 未返回可用的光路云量`,
@@ -159,6 +159,7 @@ function buildSlot(slot, site, sunPosition, tz, warnings) {
     // 时间轴为空时用事件时刻的云底色兜底。
     peakColor: summary.peakColor || opticsGlowHex(site, pos.elevation, slot.kind),
     aodSource: site.aodSource,
+    fromCache: !!site.fromCache,
     climate: site.climate || {},
   };
 }
@@ -258,6 +259,7 @@ export function buildViewModel({
     slots,
     warnings: warns,
     generatedAt: now,
+    fromCache: slotResults.some((r) => r.site?.fromCache),
   };
 }
 

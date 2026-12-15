@@ -11,16 +11,16 @@
  * 直接点击地图或搜索任意机位，绝不卡死在"正在定位"。
  */
 
-import { solarPosition } from './core/astro.js?v=202612152330';
-import { createMapController } from './map/controller.js?v=202612152330';
-import { createStarfield } from './map/starfield.js?v=202612152330';
-import { bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612152330';
-import { createSatelliteLayer } from './services/satellite.js?v=202612152330';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612152330';
-import { MODELS } from './services/weather.js?v=202612152330';
-import { createTheme } from './state/theme.js?v=202612152330';
-import { createRenderer } from './ui/renderer.js?v=202612152330';
-import { buildViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612152330';
+import { solarPosition } from './core/astro.js?v=202612160301';
+import { createMapController } from './map/controller.js?v=202612160301';
+import { createStarfield } from './map/starfield.js?v=202612160301';
+import { bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612160301';
+import { createSatelliteLayer } from './services/satellite.js?v=202612160301';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612160301';
+import { MODELS } from './services/weather.js?v=202612160301';
+import { createTheme } from './state/theme.js?v=202612160301';
+import { createRenderer } from './ui/renderer.js?v=202612160301';
+import { buildViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612160301';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -41,9 +41,11 @@ function main() {
     onSurfaceChange: (surface) => {
       if (mapCtrl) mapCtrl.setSurface(surface);
     },
-    // 主题切换后地图要重绘一次（底图显隐切换后强制一帧重绘）
+    // 主题切换后地图、星空与剖面图都要重绘（它们按 CSS 变量取色）
     onRedraw: () => {
       if (mapCtrl) mapCtrl.redrawTiles();
+      if (typeof starfield !== 'undefined' && starfield?.redraw) starfield.redraw();
+      if (ui && typeof ui.redrawTheme === 'function') ui.redrawTheme();
     },
   });
 
@@ -55,8 +57,13 @@ function main() {
   });
 
   // ---------------------------------------------------------------- 渲染器
+  let lastSite = null;
+
   const ui = createRenderer({
     onSlotPick: (key) => selectSlot(key),
+    onRetry: () => {
+      if (lastSite) loadSite(lastSite);
+    },
     onThemeSwitch: (mode, btn) => {
       // 点哪档就是哪档。
       // 旧版点在已选中档位上会反转（浅色下点「浅色」→ 变深色），
@@ -123,12 +130,28 @@ function main() {
       ui.toast('地图还在加载，请稍候');
       return;
     }
-    satelliteOn = !satelliteOn;
-    $('btn-satellite')?.classList.toggle('is-active', satelliteOn);
+    const btn = $('btn-satellite');
     if (satelliteOn) {
-      await satellite.enable();
-    } else {
       satellite.disable();
+      satelliteOn = false;
+      btn?.classList.remove('is-active');
+      btn?.setAttribute('aria-pressed', 'false');
+      return;
+    }
+    // 先等 enable() 的结果再翻状态：旧版先翻 UI，失败（无覆盖/无时间戳）后
+    // 按钮仍亮着，用户以为云图开着其实没有。
+    const res = await satellite.enable();
+    if (res && res.ok) {
+      satelliteOn = true;
+      btn?.classList.add('is-active');
+      btn?.setAttribute('aria-pressed', 'true');
+    } else {
+      satelliteOn = false;
+      btn?.classList.remove('is-active');
+      btn?.setAttribute('aria-pressed', 'false');
+      if (res && res.reason && res.reason !== 'unsupported-region' && res.reason !== 'no-timestamp') {
+        ui.toast('云图暂不可用');
+      }
     }
   }
 
@@ -191,10 +214,8 @@ function main() {
    * 递增 token + AbortController：连点时旧请求会被 abort，
    * 且即使旧响应晚到也会因 token 不匹配被丢弃，最后一次点选一定生效。
    */
-  let fromLocate = false;
-
   async function loadSite({ lat, lon, name, zoom, skipFly = false, noPan = false }) {
-    if (skipFly) fromLocate = true;
+    lastSite = { lat, lon, name, zoom, skipFly, noPan };
     const my = ++token;
     if (currentCtrl) currentCtrl.abort();
     currentCtrl = new AbortController();
@@ -265,10 +286,9 @@ function main() {
       // 桌面端把机位放到剩余区域中心，别被右侧面板挡住。
       // 用户主动点选/搜索时飞过去；开局定位已经飞过，不再重复。
       const inset = mapCtrl.panelInset();
-      if (inset > 0 && typeof zoom === 'number' && !fromLocate) {
+      if (inset > 0 && typeof zoom === 'number' && !skipFly) {
         mapCtrl.flyTo(lat, lon, zoom, inset);
       }
-      fromLocate = false;
 
       if (vm.warnings?.length) ui.setStatus(vm.warnings[0]);
     } catch (err) {
@@ -287,6 +307,9 @@ function main() {
    * 不要开局就飞——要等定位结果，否则用户看到的是无意义的飞行。
    */
   function locate() {
+    // 重新定位要中止正在进行的点测加载，避免旧请求晚到覆盖新结果
+    token++;
+    if (currentCtrl) { currentCtrl.abort(); currentCtrl = null; }
     // 首屏：完整 3D 地球。
     // 中心放在亚太（经度 125°E）——Himawari-9 覆盖区，开卫星云图时不会
     // 落在欧洲非洲的无覆盖区。旧值 flyTo(0, 20) 是 (lat=0, lon=20)，
@@ -313,6 +336,22 @@ function main() {
         settled = true;
         clearTimeout(hardTimer);
         const { latitude, longitude } = pos.coords;
+        // 定位来自浏览器（IP/系统定位）。开 VPN 时会被定位到境外，
+        // 与浏览器本地时区偏差超过 3 小时就提示，让用户知道可以点地图修正。
+        const tzMismatch = (() => {
+          try {
+            const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+            const now = new Date();
+            const browserOffset = -now.getTimezoneOffset() / 60;
+            const locOffset = Math.round(longitude / 15);
+            // 仅当浏览器时区不是 UTC（UTC 可能是未知）时比较
+            const diff = Math.abs(browserOffset - locOffset);
+            return diff > 3 && Math.abs(browserOffset) > 0.5;
+          } catch { return false; }
+        })();
+        if (tzMismatch) {
+          ui.toast('定位结果与本地时区相差较大（可能受 VPN 影响），可点击地图或搜索地点修正');
+        }
         // 先扬后抑：curve 大 → 途中先拉高再俯冲（Google Earth 式 zoom-out-then-zoom-in）
         mapCtrl.flyTo(latitude, longitude, 10, mapCtrl.panelInset(), {
           duration: 3.2,
@@ -353,10 +392,13 @@ function main() {
     } catch {
       /* 忽略 */
     }
-    // 折叠时地图可视区变宽，MapLibre 要 resize 并更新 padding
+    // 折叠时地图可视区变宽，MapLibre 要 resize 并更新 padding；
+    // 同时把面板占位宽度写给 CSS（缩放控件用 --panel-inset 让位）。
     requestAnimationFrame(() => {
+      const inset = mapCtrl.panelInset();
+      document.documentElement.style.setProperty('--panel-inset', `${inset}px`);
       mapCtrl.invalidate();
-      mapCtrl.setPadding({ right: mapCtrl.panelInset() });
+      mapCtrl.setPadding({ right: inset });
     });
   }
 
@@ -402,7 +444,12 @@ function main() {
   locate();
 
   // 窗口变化时刷新地图尺寸（抽屉拖拽会改可视区）
-  window.addEventListener('resize', () => mapCtrl.invalidate());
+  window.addEventListener('resize', () => {
+    document.documentElement.style.setProperty('--panel-inset', `${mapCtrl.panelInset()}px`);
+    mapCtrl.invalidate();
+  });
+  // 启动时初始化一次（面板可见）
+  document.documentElement.style.setProperty('--panel-inset', `${mapCtrl.panelInset()}px`);
 
   // 暴露给测试脚本（渲染序号 + 状态）
   window.__afterglow = {
@@ -413,6 +460,7 @@ function main() {
     selectSlot,
     theme,
     mapCtrl,
+    starfield,
     models: MODELS,
   };
 }

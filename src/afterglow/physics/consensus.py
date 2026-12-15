@@ -247,11 +247,12 @@ def _diagnosis(outcomes: list[ModelOutcome], consensus_score: float | None,
         lines.append(worst.blocked_reason)
 
     # 2) 模型分歧
+    event_phrase = "日出" if event_kind == "sunrise" else "日落"
     if confidence == "low" and len(usable) >= 2:
         parts = ", ".join(f"{o.label} {o.score:.0f}" for o in usable if o.score is not None)
         lines.append(
             f"三家气象模型分歧达 {spread:.0f} 分（{parts}），"
-            f"建议日落前 1 小时打开实时卫星云图确认云带位置"
+            f"建议{event_phrase}前 1 小时打开实时卫星云图确认云带位置"
         )
     elif confidence == "medium" and len(usable) >= 2:
         lines.append(f"模型存在中等分歧（极差 {spread:.0f} 分），预报有不确定性")
@@ -262,7 +263,10 @@ def _diagnosis(outcomes: list[ModelOutcome], consensus_score: float | None,
     event_word = "日出" if event_kind == "sunrise" else "日落"
     if terrain_alpha_deg >= TERRAIN_DIAGNOSIS_MIN_DEG:
         d_txt = (f"{terrain_distance_km:.0f} km 处" if terrain_distance_km else "太阳方向")
-        adv = (f"，实际见{event_word}比平地提前约 {sunrise_advance_min:.0f} 分钟"
+        # 日落被西侧山体遮挡 → 太阳提前落到山后，见日落提前；
+        # 日出被东侧山体遮挡 → 太阳推迟越过山脊，见日出推迟。
+        adv_verb = "推迟" if event_kind == "sunrise" else "提前"
+        adv = (f"，实际见{event_word}比平地{adv_verb}约 {sunrise_advance_min:.0f} 分钟"
                if sunrise_advance_min and sunrise_advance_min > 0.5 else "")
         lines.append(
             f"{side}地形遮挡约 {terrain_alpha_deg:.1f}°（{d_txt}），"

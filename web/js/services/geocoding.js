@@ -29,15 +29,21 @@ export const DEBOUNCE_MS = 250;
 const prefetch = new Map();
 
 /** 带超时的 fetch。 */
-async function fetchJson(url, timeoutMs = TIMEOUT_MS) {
+async function fetchJson(url, timeoutMs = TIMEOUT_MS, signal) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new Error('超时')), timeoutMs);
+  const onAbort = () => ctrl.abort(signal.reason);
+  if (signal) {
+    if (signal.aborted) ctrl.abort(signal.reason);
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
   try {
     const resp = await fetch(url, { signal: ctrl.signal });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     return await resp.json();
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
 }
 
@@ -47,12 +53,12 @@ async function fetchJson(url, timeoutMs = TIMEOUT_MS) {
  * @param {string} q 查询词（至少 2 个字符）
  * @returns {Promise<Array<{label, name, lat, lon}>>}
  */
-export async function geocode(q) {
+export async function geocode(q, signal) {
   // ---- 主路：Nominatim
   try {
     const items = await fetchJson(
       `${NOMINATIM}?format=json&limit=6&accept-language=zh-CN&q=${encodeURIComponent(q)}`,
-      3500,
+      3500, signal,
     );
     const out = (Array.isArray(items) ? items : []).map((it) => ({
       label: it.display_name,
@@ -66,7 +72,7 @@ export async function geocode(q) {
   }
 
   // ---- 备选：Photon
-  const j = await fetchJson(`${PHOTON}?q=${encodeURIComponent(q)}&limit=6`, 5000);
+  const j = await fetchJson(`${PHOTON}?q=${encodeURIComponent(q)}&limit=6`, 5000, signal);
   return (j.features || []).map((f) => {
     const p = f.properties || {};
     const [lon, lat] = f.geometry.coordinates;
@@ -95,6 +101,14 @@ export function prefetchSite(lat, lon, loader) {
   if (prefetch.has(key)) return prefetch.get(key);
   const p = loader(lat, lon).catch(() => null);
   prefetch.set(key, p);
+  // 只写不删会随搜索一直涨；解析后 30 秒清掉，并把表压到 32 条以内
+  p.finally(() => {
+    setTimeout(() => { if (prefetch.get(key) === p) prefetch.delete(key); }, 30000);
+  });
+  while (prefetch.size > 32) {
+    const first = prefetch.keys().next().value;
+    prefetch.delete(first);
+  }
   return p;
 }
 
@@ -123,12 +137,39 @@ export function clearPrefetch() {
  */
 export function bindSearch({ input, list, onPick, onPrefetch }) {
   let timer = null;
+  let seq = 0;
+  let ctrl = null;
+  let items = [];
+  let activeIdx = -1;
 
-  const close = () => { list.hidden = true; };
+  const close = () => {
+    list.hidden = true;
+    activeIdx = -1;
+  };
 
-  const render = (items) => {
+  const highlight = (idx) => {
+    const lis = [...list.querySelectorAll('li[role="option"]')];
+    if (!lis.length) return;
+    activeIdx = ((idx % lis.length) + lis.length) % lis.length;
+    lis.forEach((li, i) => {
+      const on = i === activeIdx;
+      li.classList.toggle('is-active', on);
+      li.setAttribute('aria-selected', String(on));
+    });
+  };
+
+  const pick = (it) => {
+    close();
+    input.value = it.name;
+    onPick(it);
+  };
+
+  const render = (listItems) => {
+    items = listItems;
     list.innerHTML = '';
-    if (!items.length) {
+    activeIdx = -1;
+    list.setAttribute('role', 'listbox');
+    if (!listItems.length) {
       const li = document.createElement('li');
       li.className = 'is-hint';
       li.textContent = '没找到这个地点，试试换个写法或直接点地图';
@@ -137,18 +178,16 @@ export function bindSearch({ input, list, onPick, onPrefetch }) {
       return;
     }
     // 列表一出来就预取第一条，点选时直接命中缓存
-    if (onPrefetch) onPrefetch(items[0].lat, items[0].lon);
-    for (const it of items) {
+    if (onPrefetch) onPrefetch(listItems[0].lat, listItems[0].lon);
+    for (const it of listItems) {
       const li = document.createElement('li');
       li.textContent = it.label;
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', 'false');
       li.addEventListener('mouseenter', () => {
         if (onPrefetch) onPrefetch(it.lat, it.lon);
       });
-      li.addEventListener('click', () => {
-        close();
-        input.value = it.name;
-        onPick(it);
-      });
+      li.addEventListener('click', () => pick(it));
       list.appendChild(li);
     }
     list.hidden = false;
@@ -157,11 +196,18 @@ export function bindSearch({ input, list, onPick, onPrefetch }) {
   const onInput = () => {
     clearTimeout(timer);
     const q = input.value.trim();
+    // 新输入/清空立刻中止上一个请求，避免慢响应覆盖新关键词（#14）
+    if (ctrl) { ctrl.abort(); ctrl = null; }
+    const my = ++seq;
     if (q.length < 2) { close(); return; }
     timer = setTimeout(async () => {
+      ctrl = new AbortController();
       try {
-        render(await geocode(q));
+        const res = await geocode(q, ctrl.signal);
+        if (my !== seq) return; // 过期响应丢弃
+        render(res);
       } catch (err) {
+        if (my !== seq || err?.name === 'AbortError') return;
         list.innerHTML = '';
         const li = document.createElement('li');
         li.className = 'is-hint';
@@ -177,7 +223,14 @@ export function bindSearch({ input, list, onPick, onPrefetch }) {
   };
 
   const onKey = (e) => {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') { close(); return; }
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); highlight(activeIdx + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(activeIdx - 1); }
+    else if (e.key === 'Enter') {
+      const it = items[activeIdx >= 0 ? activeIdx : 0];
+      if (it) { e.preventDefault(); pick(it); }
+    }
   };
 
   input.addEventListener('input', onInput);
@@ -187,6 +240,7 @@ export function bindSearch({ input, list, onPick, onPrefetch }) {
   return {
     destroy() {
       clearTimeout(timer);
+      if (ctrl) ctrl.abort();
       input.removeEventListener('input', onInput);
       input.removeEventListener('keydown', onKey);
       document.removeEventListener('click', onDocClick);

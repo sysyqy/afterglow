@@ -35,7 +35,7 @@ export const CONFIDENCE_MEDIUM_MAX = 28.0;
 
 /** 万里无云时火烧云得分上限。严格低于 20。
  *  单一来源（B6）：从 raymarch.js 导入，不再重复定义。 */
-import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612152330';
+import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612160301';
 export { CLEAR_SKY_SCORE_CAP };
 
 /** 地形遮挡仰角超过此值必须输出诊断文案。 */
@@ -213,6 +213,7 @@ function diagnosis(outcomes, consensusScore, confidence, spread, isClear, opts) 
   }
 
   // 2) 模型分歧
+  const eventPhrase = eventKind === 'sunrise' ? '日出' : '日落';
   if (confidence === 'low' && usable.length >= 2) {
     const parts = usable
       .filter((o) => o.score !== null)
@@ -220,7 +221,7 @@ function diagnosis(outcomes, consensusScore, confidence, spread, isClear, opts) 
       .join(', ');
     lines.push(
       `三家气象模型分歧达 ${fmt0(spread)} 分（${parts}），`
-      + '建议日落前 1 小时打开实时卫星云图确认云带位置',
+      + `建议${eventPhrase}前 1 小时打开实时卫星云图确认云带位置`,
     );
   } else if (confidence === 'medium' && usable.length >= 2) {
     lines.push(`模型存在中等分歧（极差 ${fmt0(spread)} 分），预报有不确定性`);
@@ -232,8 +233,11 @@ function diagnosis(outcomes, consensusScore, confidence, spread, isClear, opts) 
   const eventWord = eventKind === 'sunrise' ? '日出' : '日落';
   if (terrainAlphaDeg >= TERRAIN_DIAGNOSIS_MIN_DEG) {
     const dTxt = terrainDistanceKm ? `${terrainDistanceKm.toFixed(0)} km 处` : '太阳方向';
+    // 日落被西侧山体遮挡 → 太阳提前落到山后，见日落提前；
+    // 日出被东侧山体遮挡 → 太阳推迟越过山脊，见日出推迟。
+    const advVerb = eventKind === 'sunrise' ? '推迟' : '提前';
     const adv = sunriseAdvanceMin && sunriseAdvanceMin > 0.5
-      ? `，实际见${eventWord}比平地提前约 ${fmt0(sunriseAdvanceMin)} 分钟` : '';
+      ? `，实际见${eventWord}比平地${advVerb}约 ${fmt0(sunriseAdvanceMin)} 分钟` : '';
     lines.push(
       `${side}地形遮挡约 ${terrainAlphaDeg.toFixed(1)}°（${dTxt}），`
       + `贴地燃烧窗口被压缩${adv}`,

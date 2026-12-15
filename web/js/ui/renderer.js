@@ -5,11 +5,11 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS, MODES } from '../state/theme.js?v=202612152330';
-import { MODEL_LABELS } from '../services/weather.js?v=202612152330';
-import { createProfileCanvas } from './profile-canvas.js?v=202612152330';
-import { exportPoster } from './poster-export.js?v=202612152330';
-import { SLOTS } from './viewmodel.js?v=202612152330';
+import { MODE_LABELS, MODES } from '../state/theme.js?v=202612160301';
+import { MODEL_LABELS } from '../services/weather.js?v=202612160301';
+import { createProfileCanvas } from './profile-canvas.js?v=202612160301';
+import { exportPoster } from './poster-export.js?v=202612160301';
+import { SLOTS } from './viewmodel.js?v=202612160301';
 
 const $ = (id) => document.getElementById(id);
 
@@ -41,6 +41,15 @@ function aqiLevel(v) {
   return { text: '差', cls: 'bad' };
 }
 
+/** 按 UTC 偏移把 Date 格式化成 HH:mm（不依赖浏览器时区）。 */
+function fmtLocalHHMM(date, utcOffsetHours) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  const tz = Number.isFinite(utcOffsetHours) ? utcOffsetHours : 0;
+  const d = new Date(date.getTime() + tz * 3600e3);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
 /** 置信度 → 文案。 */
 const CONFIDENCE_TEXT = {
   high: '三模型高共识',
@@ -56,7 +65,7 @@ const CONFIDENCE_TEXT = {
  * @returns {Object}
  */
 export function createRenderer({
-  onSlotPick, onThemeSwitch, onLocate, onSatelliteToggle, onSearchPick,
+  onSlotPick, onThemeSwitch, onLocate, onSatelliteToggle, onSearchPick, onRetry,
 }) {
   const els = {
     panel: $('panel'),
@@ -121,6 +130,9 @@ export function createRenderer({
     if (nameEl) nameEl.textContent = title;
     const metaEl = $('place-meta');
     if (metaEl) metaEl.textContent = '';
+    // #18：空态时旧城市的气候胶囊和更新时间还留着，会显示上一个城市的湿度/能见度
+    if (els.climate) { els.climate.innerHTML = ''; els.climate.hidden = true; }
+    if (els.placeUpdated) { els.placeUpdated.textContent = ''; els.placeUpdated.hidden = true; }
     setStatus('');
   }
 
@@ -165,11 +177,14 @@ export function createRenderer({
       // 第 6.3 节：0 分给明确文案，不是一个灰条
       const score = s.empty ? '—' : (s.score == null ? '—' : (isZero ? '别出门' : s.score.toFixed(0)));
       const when = s.empty ? '无事件' : s.whenLocal;
+      // 卡片上必须写清「今/明」：用户反馈「别出门，红光被挡死了」不知道说的是今早还是明早。
+      const dayTag = s.key.startsWith('tomorrow') ? '明' : '今';
+      const kindTag = s.kind === 'sunrise' ? '朝' : '晚';
       return `
         <button class="slot ${s.empty ? 'is-empty' : ''}" type="button"
                 role="tab" aria-selected="${selected}" data-key="${esc(s.key)}"
                 data-score="${isZero ? 'zero' : 'normal'}">
-          <span class="slot-kind">${esc(s.kind === 'sunrise' ? '朝霞' : '晚霞')}</span>
+          <span class="slot-kind">${dayTag}${kindTag}</span>
           <span class="slot-when tnum">${esc(s.empty ? '—' : when)}</span>
           <span class="slot-score tnum" data-zero="${isZero}">${esc(score)}</span>
         </button>`;
@@ -340,7 +355,7 @@ export function createRenderer({
   }
 
   // ---------------------------------------------------------------- 剖面图
-  function renderProfile(slot) {
+  function renderProfile(slot, vm) {
     if (!profile) {
       profile = createProfileCanvas({ canvas: els.profileCanvas, tip: els.profileTip });
     }
@@ -348,7 +363,9 @@ export function createRenderer({
       points: slot.profilePoints || [],
       sunElevationDeg: slot.elevationDeg ?? -2,
       horizonDeg: slot.terrain?.horizonDeg ?? 0,
-      observerElevationM: slot.terrain ? (slot.terrain.dipDeg ? -slot.terrain.dipDeg * 111000 / 1.0 : 0) : 0,
+      // #4：旧版把地平线俯角 dipDeg 当成纬度弧长乘 111000，100 m 海拔算出 32.9 km，
+      // 观测点直接飞出 14 km 纵轴顶部。直接用 vm.elevationM。
+      observerElevationM: Number.isFinite(vm?.elevationM) ? vm.elevationM : 0,
     });
   }
 
@@ -437,8 +454,13 @@ export function createRenderer({
 
   const isMobile = () => window.matchMedia('(max-width: 768px)').matches;
 
-  // 视口变化时重算抽屉高度（转屏 / resize）
-  window.addEventListener('resize', () => applySnap(snap, false));
+  // 抽屉目标位移（像素）：面板高度超过「想露出的高度」时下移超出部分。
+  // applySnap 与拖拽起始共用它，避免两套基准差 ~100px 导致手指一碰就跳（#11）。
+  function snapOffset(next) {
+    const panelH = els.panel.offsetHeight || 0;
+    const wantShown = Math.round((1 - SNAP[next]) * window.innerHeight);
+    return Math.max(0, panelH - wantShown);
+  }
 
   function applySnap(next, animate = true) {
     snap = next;
@@ -458,9 +480,7 @@ export function createRenderer({
     // 于是面板整个露出来、盖住地图和气候角标（线上移动端截图确认）。
     // 所以先把面板高度钉到「想让出的高度」上限：
     // panelH 超过 wantShown 时才往下移，露不出的部分靠 panel-scroll 滚动。
-    const panelH = els.panel.offsetHeight || 0;
-    const wantShown = Math.round((1 - SNAP[next]) * window.innerHeight);
-    const offset = Math.max(0, panelH - wantShown);
+    const offset = snapOffset(next);
     els.panel.style.transform = `translateY(${offset}px)`;
     // Bug 3：把抽屉露出的高度写给 CSS 变量，缩放控件据此上移，
     // 保证任何状态下都不被抽屉盖住（真机截图里 - 号与指南针被压住大半）。
@@ -481,7 +501,7 @@ export function createRenderer({
       if (!isMobile()) return;
       dragging = true;
       dragStartY = e.touches ? e.touches[0].clientY : e.clientY;
-      dragStartTranslate = SNAP[snap] * window.innerHeight;
+      dragStartTranslate = snapOffset(snap);
       els.panel.classList.add('is-dragging');
     };
     const onMove = (e) => {
@@ -502,21 +522,33 @@ export function createRenderer({
       else applySnap(snap);
     };
     els.handle.addEventListener('touchstart', onStart, { passive: true });
-    els.handle.addEventListener('touchmove', onMove, { passive: true });
+    // 拖动手柄时阻止 iOS 下拉刷新/橡皮筋：必须 passive:false 才能 preventDefault
+    els.handle.addEventListener('touchmove', (e) => {
+      if (dragging) e.preventDefault();
+      onMove(e);
+    }, { passive: false });
     els.handle.addEventListener('touchend', onEnd);
     els.handle.addEventListener('mousedown', onStart);
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onEnd);
-    window.addEventListener('resize', () => applySnap(snap, false));
   }
 
+  // 视口变化时重算抽屉高度（转屏 / resize）——只注册这一处，旧版 bindDrawer 里重复了一次
+  window.addEventListener('resize', () => applySnap(snap, false));
+
   // ---------------------------------------------------------------- 事件绑定
+  // #7：renderNoData('error') 动态插的 #btn-retry 没有任何监听。用事件委托兜住。
+  els.verdict?.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('#btn-retry');
+    if (btn && typeof onRetry === 'function') onRetry();
+  });
   els.btnLocate?.addEventListener('click', () => onLocate());
   els.btnSatellite?.addEventListener('click', () => onSatelliteToggle());
   els.btnPoster?.addEventListener('click', async () => {
     if (!currentVm || !currentSlotKey) return;
+    const slot = currentVm.slots.find((s) => s.key === currentSlotKey);
+    if (!slot || slot.empty) { toast('该时段没有数据，无法导出海报'); return; }
     try {
-      const slot = currentVm.slots.find((s) => s.key === currentSlotKey);
       const name = await exportPoster(currentVm, slot);
       toast(`海报已导出：${name}`);
     } catch (err) {
@@ -586,6 +618,12 @@ export function createRenderer({
       els.verdict.classList.remove('is-empty');
       els.placeName.textContent = name || '正在计算…';
       els.placeMeta.textContent = '';
+      if (els.placeUpdated) { els.placeUpdated.textContent = ''; els.placeUpdated.hidden = true; }
+      // #18：切城市加载中要清掉旧城市的时段/时间轴/剖面/色卡，避免新地名配旧数据
+      if (els.climate) { els.climate.innerHTML = ''; els.climate.hidden = true; }
+      if (els.slots) els.slots.innerHTML = '';
+      if (els.timeline) els.timeline.innerHTML = '';
+      if (els.swatches) els.swatches.innerHTML = '';
       els.verdict.innerHTML = '<div class="skeleton skeleton-block"></div>';
       els.models.innerHTML = '<div class="skeleton skeleton-line"></div>'
         + '<div class="skeleton skeleton-line"></div>'
@@ -600,11 +638,20 @@ export function createRenderer({
 
       els.empty.hidden = true;
       els.content.hidden = false;
-      els.footer.hidden = false;
+      // footer 在判断空之前先隐藏：空时段（极昼/极夜/失败）不允许导出海报
+      els.footer.hidden = true;
 
       els.placeName.textContent = vm.name;
       els.placeMeta.textContent = `${vm.coordsLabel} · ${vm.tzLabel}`;
-      els.placeUpdated.textContent = `更新于 ${slot.whenLocal}`;
+      // #8：旧版显示的是日出/日落时间（slot.whenLocal），极昼极夜还会 undefined。
+      // 改成数据生成时刻（vm.generatedAt），按地点时区格式化成 HH:mm。
+      if (els.placeUpdated) {
+        const hhmm = fmtLocalHHMM(vm.generatedAt, vm.utcOffsetHours);
+        // 数据来自本地/内存缓存时标出来，用户能看到「秒出」不是没刷新
+        const cached = slot?.fromCache || vm.fromCache;
+        els.placeUpdated.textContent = hhmm ? `更新于 ${hhmm}${cached ? ' · 缓存' : ''}` : '';
+        els.placeUpdated.hidden = !hhmm;
+      }
 
       renderClimate(vm);
       renderSlots(vm);
@@ -623,7 +670,8 @@ export function createRenderer({
       renderModels(slot);
       renderTimeline(slot, vm);
       renderSwatches(slot);
-      renderProfile(slot);
+      renderProfile(slot, vm);
+      els.footer.hidden = false;
       setStatus(vm.warnings?.length ? vm.warnings[0] : '');
       // 内容渲染完面板高度才涨到 88vh，这里补一次 applySnap：
       // 初始化时面板只有空态高度（426px），算出的位移是 0；
@@ -650,6 +698,15 @@ export function createRenderer({
 
     /** 渲染序号：测试脚本用它判断"出结果"（比卡片文本可靠）。 */
     renderSeq: () => (currentVm ? currentVm.generatedAt.getTime() : 0),
+
+    /** #23：主题切换后重绘剖面图（按新 CSS 变量取色）。 */
+    redrawTheme() {
+      if (!currentVm || !currentSlotKey) return;
+      const slot = currentVm.slots.find((s) => s.key === currentSlotKey);
+      if (slot && !slot.empty) renderProfile(slot, currentVm);
+    },
+
+    moveThemePill,
   };
 }
 

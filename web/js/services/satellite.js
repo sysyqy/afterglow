@@ -47,9 +47,10 @@ export const LAYERS = {
   himawari: {
     id: 'Himawari_AHI_Band13_Clean_Infrared',
     label: 'Himawari-9',
-    // 覆盖范围：印度洋—西太平洋（含东亚、东南亚、澳洲）
-    covers: (lon) => lon >= 60 && lon <= 200,
-    lonRange: [60, 200],
+    // 覆盖范围：印度洋—西太平洋（含东亚、东南亚、澳洲）。
+    // 经度统一归一化到 [-180,180] 后再判断，避免跨日界线（lon>180）误判。
+    covers: (lon) => lon >= 60 && lon <= 180 || lon >= -180 && lon < -160,
+    lonRange: [60, 180],
     latLimit: 76,
   },
   goesEast: {
@@ -62,8 +63,8 @@ export const LAYERS = {
   goesWest: {
     id: 'GOES-West_ABI_Band13_Clean_Infrared',
     label: 'GOES-West',
-    covers: (lon) => lon < -100 || lon > 200,
-    lonRange: [-200, -100],
+    covers: (lon) => lon < -100 || lon >= 160,
+    lonRange: [-180, -100],
     latLimit: 76,
   },
 };
@@ -86,8 +87,11 @@ let capsCache = null;
  * @returns {{key, id, label}|null} 欧洲/非洲返回 null
  */
 export function pickLayer(lon) {
+  // 归一化到 [-180,180]：地球旋转多圈或跨日界线后 lon 可能 >180 或 <-180
+  const n = ((Number(lon) + 180) % 360 + 360) % 360 - 180;
+  if (!Number.isFinite(n)) return null;
   for (const [key, def] of Object.entries(LAYERS)) {
-    if (def.covers(lon)) return { key, ...def };
+    if (def.covers(n)) return { key, ...def };
   }
   return null;
 }
@@ -224,6 +228,8 @@ const LAYER_ID = 'gibs-satellite-layer';
 export function createSatelliteLayer({ maplibregl, map, statusEl, beforeId }) {
   let enabled = false;
   let currentKey = null;
+  // 每次刷新递增；await 返回后若 seq 变了（用户又点了一次/关了），丢弃旧结果。
+  let requestSeq = 0;
   // 上次挂载的墙钟时刻：关掉很久再开时要重新解析时间戳，否则瓦片 URL 里
   // 烧的还是几小时前那份云图（旧的 Leaflet 版 disable 会拆图层，重开必然是新的）
   let mountedAt = 0;
@@ -355,6 +361,7 @@ export function createSatelliteLayer({ maplibregl, map, statusEl, beforeId }) {
      */
     async refreshFor(lon, lat, force = false) {
       if (!enabled) return { ok: false, reason: '未启用' };
+      const seq = ++requestSeq;
 
       const def = pickLayer(lon);
       if (!def) {
@@ -363,22 +370,29 @@ export function createSatelliteLayer({ maplibregl, map, statusEl, beforeId }) {
         return { ok: false, reason: 'unsupported-region' };
       }
 
-      // B17：视野中心进了纬度盲区，明确提示而不是静默留一片空白
+      // B17：视野中心进了纬度盲区，明确提示而不是静默留一片空白。
+      // 盲区提示要持久，不能被后面的「正在加载」/ renderInfo 覆盖：
+      // 这里直接提前返回，不重新挂图层。
       const inBlindZone = Number.isFinite(lat) && def.latLimit && Math.abs(lat) > def.latLimit;
       if (inBlindZone) {
+        if (lastRender) {
+          mountRasterLayer(lastRender.def.id, lastRender.when);
+          currentKey = lastRender.def.key;
+        }
         setStatus(`该区域超出 ${def.label} 覆盖范围（纬度过 ${def.latLimit}° 无数据）`, true);
+        return { ok: true, blindZone: true };
       }
 
       // 同一颗卫星且图层还在：不重建
       if (!force && def.key === currentKey && map.getLayer(LAYER_ID)) {
-        // 图层留着但状态条可能还停在 disable 的隐藏态，或上一条盲区提示上：
-        // 把状态条恢复成成像时间 + 覆盖范围（盲区提示优先，不覆盖）
-        if (lastRender && !inBlindZone) renderInfo(lastRender.def, lastRender.when);
+        if (lastRender) renderInfo(lastRender.def, lastRender.when);
         return { ok: true };
       }
 
       setStatus(`正在加载 ${def.label} 红外云图…`);
       const ts = await resolveTimestamp(def.id);
+      // 等的时间可能很长（Capabilities 实测 9.68 秒），期间用户可能关了云图或换到别的卫星
+      if (!enabled || seq !== requestSeq) return { ok: false, reason: 'stale' };
       if (!ts) {
         removeRasterLayer();
         setStatus(`${def.label} 云图暂不可用`, true);
@@ -386,6 +400,7 @@ export function createSatelliteLayer({ maplibregl, map, statusEl, beforeId }) {
       }
 
       await whenStyleReady();
+      if (!enabled || seq !== requestSeq) return { ok: false, reason: 'stale' };
       // 换卫星：removeLayer 再 addLayer（瓦片源跟着变）
       mountRasterLayer(def.id, ts.when);
       currentKey = def.key;
@@ -412,6 +427,7 @@ export function createSatelliteLayer({ maplibregl, map, statusEl, beforeId }) {
 
     disable() {
       enabled = false;
+      requestSeq++;
       // 只切 visibility，不 removeLayer：下次开启免重建，图层顺序也不变
       if (map.getLayer(LAYER_ID)) {
         map.setLayoutProperty(LAYER_ID, 'visibility', 'none');

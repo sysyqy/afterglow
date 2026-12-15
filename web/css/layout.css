@@ -74,7 +74,9 @@ body::before {
   position: fixed;
   inset: 0;
   z-index: var(--z-map);
-  background: var(--map-bg);
+  /* 透明：让 #starfield（z-index 0）的星空/银河透出来。
+     旧版 background: var(--map-bg) 把星空完全盖死（#6）。兜底底色在 body 上。 */
+  background: transparent;
 }
 
 .leaflet-container {
@@ -470,39 +472,48 @@ body::before {
   display: none !important;
 }
 
-/* Bug 3：移动端缩放控件要给底部抽屉让位。
-   抽屉高度由 JS 写进 --drawer-h（收起 236px / 中态 490px / 全展开 793px）。
-   特异性要比 index.html 的内联 `.maplibregl-ctrl-bottom-right` 高，
-   否则内联那条会赢（实测控件不动，仍重叠 143px）。 */
+/* 缩放控件让位：桌面端让右侧面板（--panel-inset 由 main.js 写入，
+   面板折叠/展开时更新），移动端让底部抽屉（--drawer-h）。
+   特异性要比 index.html 的内联 `.maplibregl-ctrl-bottom-right` 高。 */
+html .maplibregl-ctrl-bottom-right {
+  margin: 0 calc(var(--panel-inset, 0px) + var(--space-4)) var(--space-4) 0;
+}
+
 @media (max-width: 768px) {
   html .maplibregl-ctrl-bottom-right {
-    /* 容器贴顶 + padding 把控件组推到主题开关那一行之下。
-       旧版用 --drawer-h 的 margin-bottom，抽屉中态时会把控件
-       顶到右上角压住定位按钮（实测重叠 34px）。 */
-    margin: 0 var(--space-3) 0 0;
-    top: 0;
-    bottom: auto;
-    padding-top: 108px;
+    margin: 0 var(--space-3) calc(var(--drawer-h, 96px) + var(--space-3)) 0;
+  }
+
+  /* 版权条挂 bottom-left，同样让开底部抽屉 */
+  html .maplibregl-ctrl-bottom-left {
+    bottom: calc(var(--drawer-h, 96px) + var(--space-2));
   }
 
   /* 版权条已由 controller.js 放到左下角（attributionControl.position）。
      移动端默认展开成 330×64 大白块压住地图地名（实测截图），
      强制收起成小圆 i 图标，点开才看详情。 */
+  /* 只在折叠态收起（小 i 图标）；展开态（.maplibregl-compact-show）必须能看版权文字，
+     旧版对展开态也写 max-width:28px + display:none，点开永远看不到（#15）。 */
   html .maplibregl-ctrl-attrib {
     max-width: calc(100vw - 96px);
   }
 
-  html .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  html .maplibregl-ctrl-attrib:not(.maplibregl-compact-show) {
     max-width: 28px;
     overflow: hidden;
   }
 
-  html .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-inner {
+  html .maplibregl-ctrl-attrib:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-inner {
     display: none;
   }
 
+  html .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    max-width: calc(100vw - 96px);
+    overflow: visible;
+  }
+
   html .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-inner {
-    display: none;
+    display: inline;
   }
 
   html .maplibregl-ctrl-attrib-button {

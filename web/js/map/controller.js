@@ -110,18 +110,10 @@ export function subsolarPoint(date) {
   const declination = Math.asin(Math.sin(eps) * Math.sin(lambda));
   const gmst = (280.46061837 + 360.98564736629 * (jd - 2451545.0)) % 360;
   const rightAscension = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda)) / rad;
-  const lon = ((gmst - rightAscension) % 360 + 540) % 360 - 180;
+  // 直射点经度 = 赤经 − 格林尼治恒星时（与 terminator.js 一致）。
+  // 旧版写反成 gmst − rightAscension，东西半球镜像倒转（2026-06-21T04:00Z 算出 −120° 而非 +120°）。
+  const lon = ((rightAscension - gmst) % 360 + 540) % 360 - 180;
   return { declinationDeg: declination / rad, lonDeg: lon };
-}
-
-/**
- * 太阳高度角（度）的正弦值，用于昼夜明暗：
- * sin h = sin φ sin δ + cos φ cos δ cos(λ − λ_s)。
- */
-function sinSolarElevation(latDeg, lonRad, subsolar) {
-  return Math.sin(latDeg * Math.PI / 180) * Math.sin(subsolar.declinationDeg * Math.PI / 180)
-    + Math.cos(latDeg * Math.PI / 180) * Math.cos(subsolar.declinationDeg * Math.PI / 180)
-      * Math.cos(lonRad - subsolar.lonRad);
 }
 
 /**
@@ -179,9 +171,17 @@ export function createMapController({ containerId, onPick, onUserInput }) {
   const nightProtocol = 'afterglow-night';
   maplibregl.addProtocol(nightProtocol, async (params) => {
     // afterglow-night://v<token>/{z}/{x}/{y}
-    const [, , zs, xs, ys] = params.url.split('/');
+    // split 结果：['afterglow-night:', '', 'v<token>', '<z>', '<x>', '<y>']
+    // 旧版只跳两段，把 v<token> 当成了 z，Number() 得 NaN → 整层透明。
+    const parts = params.url.split('/');
+    const [, , , zs, xs, ys] = parts;
     const z = Number(zs);
-    const tile = renderNightTile(z, Number(xs), Number(ys), subsolar);
+    const x = Number(xs);
+    const y = Number(ys);
+    if (!Number.isFinite(z) || !Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error(`Invalid night tile URL: ${params.url}`);
+    }
+    const tile = renderNightTile(z, x, y, subsolar);
     return { data: await createImageBitmap(tile) };
   });
 
@@ -261,9 +261,28 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     zoom: 1.6,
     minZoom: 0.5,
     maxZoom: 18,
-    attributionControl: { compact: true, position: 'bottom-left' },
+    // 关闭 MapLibre 默认的 attribution 控件：它固定挂在 bottom-right，
+    // 会与缩放控件叠在一起；下面手动挂到 bottom-left。
+    attributionControl: false,
   });
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
   map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
+
+  // 移动端版权条默认收起成小 i 图标：展开成整行会压住缩放控件与地图。
+  // （MapLibre 自带的 compact 判断依赖容器初始宽度，这里手动兜一次。）
+  const collapseAttribOnMobile = () => {
+    const el = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+    if (!el) return;
+    if (window.innerWidth <= 768) {
+      el.classList.remove('maplibregl-compact-show');
+      el.removeAttribute('open');
+    }
+  };
+  // style.load 可能早于控件 DOM 插入，idle 再兜一次
+  map.once('style.load', collapseAttribOnMobile);
+  map.once('idle', collapseAttribOnMobile);
+  if (map.isStyleLoaded()) collapseAttribOnMobile();
+  window.addEventListener('resize', collapseAttribOnMobile);
 
   const applyProjectionAndSky = () => {
     try {
@@ -294,7 +313,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
 
   // 用户主动操作地图：开局定位期间据此判断要不要继续自动飞镜
   for (const ev of ['dragstart', 'wheel', 'touchstart']) {
-    map.on(ev, () => onUserInput?.());
+    map.on(ev, () => { cancelZoomSequence(); onUserInput?.(); });
   }
 
   const panelInset = () => {
@@ -316,7 +335,11 @@ export function createMapController({ containerId, onPick, onUserInput }) {
   map.on('zoom', syncRayVisibility);
   map.on('resize', () => map.setPadding({ ...padding, bottom: mobileBottom() }));
 
-  map.on('click', (e) => onPick?.(e.lngLat.lat, e.lngLat.lng));
+  map.on('click', (e) => {
+    // 跨日界线或旋转多圈后 lng 可能超出 [-180,180]，归一化后再交给气象接口
+    const lon = ((e.lngLat.lng + 180) % 360 + 360) % 360 - 180;
+    onPick?.(e.lngLat.lat, lon);
+  });
 
   const setData = (sourceId, features) => {
     const src = map.getSource(sourceId);
@@ -324,6 +347,12 @@ export function createMapController({ containerId, onPick, onUserInput }) {
   };
 
   let rayWanted = false;
+  // 开局「先拉远再俯冲」第二段的定时器句柄：用户手动操作或新的 flyTo 要能取消它，
+  // 否则 1.1 秒后视角会被强行拉回旧目标。
+  let zoomSeqTimer = 0;
+  const cancelZoomSequence = () => {
+    if (zoomSeqTimer) { clearTimeout(zoomSeqTimer); zoomSeqTimer = 0; }
+  };
 
   /** 方位虚线只在城市级视野（zoom ≥ RAY_MIN_ZOOM）显示。 */
   function syncRayVisibility() {
@@ -401,6 +430,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
      * @param {Object} [opts] `duration` 单位秒；`zoomOutThenIn` 先拉远再俯冲
      */
     flyTo(lat, lon, zoom = 11, rightInset = 0, opts = {}) {
+      cancelZoomSequence();
       padding = {
         right: rightInset > 0 && window.innerWidth > 768 ? rightInset : 0,
         bottom: mobileBottom(),
@@ -411,15 +441,17 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         const startZoom = map.getZoom();
         const peakZoom = Math.max(0.9, startZoom - 0.7);
         const half = Math.round(durationMs * 0.34);
-        map.easeTo({
-          center: [lon, lat], zoom: peakZoom, padding, duration: half,
-          easing: (t) => t * (2 - t), essential: true,
-        });
-        setTimeout(() => {
+        cancelZoomSequence();
+        zoomSeqTimer = setTimeout(() => {
+          zoomSeqTimer = 0;
           map.flyTo({
             center: [lon, lat], zoom, padding, duration: durationMs - half, curve: 1.6, essential: true,
           });
         }, half);
+        map.easeTo({
+          center: [lon, lat], zoom: peakZoom, padding, duration: half,
+          easing: (t) => t * (2 - t), essential: true,
+        });
         return;
       }
 
@@ -452,6 +484,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
 
     destroy() {
       clearInterval(nightTimer);
+      cancelZoomSequence();
       map.remove();
       maplibregl.removeProtocol(nightProtocol);
     },
@@ -523,7 +556,9 @@ function placeLabelLayers() {
       'text-field': textField,
       'text-font': [font],
       'text-size': ['interpolate', ['linear'], ['zoom'], minzoom, size, 12, size + 3],
-      'text-padding': 6,
+      'text-padding': 8,
+      'text-max-width': 8,
+      'text-allow-overlap': false,
       ...extras,
     },
     paint,
@@ -531,9 +566,11 @@ function placeLabelLayers() {
   return [
     layer('label-country', 0, ['==', ['get', 'class'], 'country'], 11, 'Noto Sans Bold', {}, 6),
     layer('label-state', 2, ['==', ['get', 'class'], 'state'], 11, 'Noto Sans Regular', {}, 9),
+    // 三层城市标签必须互斥：旧版都匹配 class=city 的全部要素，
+    // 同一城市在三个图层各画一遍，低倍率下文字叠成一团（用户截图"名字挤在一起"）。
     layer('label-city-major', 1.6, ['all', ['==', ['get', 'class'], 'city'], ['<=', ['get', 'rank'], 2]], 11, 'Noto Sans Bold'),
-    layer('label-city', 3.6, ['all', ['==', ['get', 'class'], 'city'], ['<=', ['get', 'rank'], 5]], 11, 'Noto Sans Regular'),
-    layer('label-city-all', 6.5, ['==', ['get', 'class'], 'city'], 11, 'Noto Sans Regular'),
+    layer('label-city', 3.6, ['all', ['==', ['get', 'class'], 'city'], ['>', ['get', 'rank'], 2], ['<=', ['get', 'rank'], 5]], 11, 'Noto Sans Regular'),
+    layer('label-city-all', 6.5, ['all', ['==', ['get', 'class'], 'city'], ['>', ['get', 'rank'], 5]], 11, 'Noto Sans Regular'),
     layer('label-town', 7, ['==', ['get', 'class'], 'town'], 11, 'Noto Sans Regular'),
     layer('label-village', 9.5, ['==', ['get', 'class'], 'village'], 10, 'Noto Sans Regular'),
   ];

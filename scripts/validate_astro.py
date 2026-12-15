@@ -145,9 +145,9 @@ def validate_regression_guards() -> None:
     check("西侧地形遮挡" in sunset_txt and "东侧地形遮挡" not in sunset_txt,
           "B3 日落事件文案用西侧",
           sunset_txt[:90])
-    check("见日出比平地提前" in sunrise_txt,
-          "B4 日出文案说见日出提前",
-          "已区分日出/日落语义")
+    check("见日出比平地推迟" in sunrise_txt and "见日落比平地提前" in sunset_txt,
+          "B4 日出推迟 / 日落提前",
+          "东侧山体遮挡 → 见日出推迟；西侧山体遮挡 → 见日落提前")
 
     # B6：单一来源
     # 注意：afterglow.physics.__init__ 导出了同名函数 raymarch，

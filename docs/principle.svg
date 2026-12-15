@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img" aria-labelledby="pt pd">
   <title id="pt">为什么高云晚霞只有十二分钟</title>
-  <desc id="pd">太阳落到地平线下 2 度后，阳光擦过地球表面斜射到观测者上方。8.5 公里的高云最先被照亮且最久，3.5 公里的中云次之，1 公里的低云几乎照不到。</desc>
+  <desc id="pd">太阳落到地平线下 2 度后，阳光擦过地球表面斜射到观测者上方。9 公里的高云最先被照亮且最久，4.5 公里的中云次之，1.5 公里的低云几乎照不到。</desc>
 
   <defs>
     <!-- 天空渐变：上暗下暖 -->
@@ -39,25 +39,25 @@
     <line x1="180" y1="620" x2="1420" y2="620"/>
   </g>
 
-  <!-- 高云 8.5 km -->
+  <!-- 高云 9 km -->
   <g>
     <ellipse cx="620" cy="210" rx="230" ry="30" fill="url(#cloudHi)"/>
     <ellipse cx="880" cy="196" rx="180" ry="24" fill="url(#cloudHi)" opacity="0.85"/>
-    <text x="180" y="216" fill="#F4F2EC" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600">高云 8.5 km</text>
+    <text x="180" y="216" fill="#F4F2EC" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600">高云 9 km</text>
     <text x="180" y="250" fill="#F4F2EC" fill-opacity="0.72" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="20">最先被照亮，燃烧最久</text>
   </g>
 
-  <!-- 中云 3.5 km -->
+  <!-- 中云 4.5 km -->
   <g>
     <ellipse cx="700" cy="450" rx="260" ry="34" fill="url(#cloudMid)"/>
-    <text x="180" y="456" fill="#F4F2EC" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600">中云 3.5 km</text>
+    <text x="180" y="456" fill="#F4F2EC" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600">中云 4.5 km</text>
     <text x="180" y="490" fill="#F4F2EC" fill-opacity="0.72" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="20">晚几分钟被照亮</text>
   </g>
 
-  <!-- 低云 1 km（几乎照不到） -->
+  <!-- 低云 1.5 km（几乎照不到） -->
   <g>
     <ellipse cx="760" cy="620" rx="280" ry="36" fill="#F4F2EC" fill-opacity="0.12"/>
-    <text x="180" y="626" fill="#F4F2EC" fill-opacity="0.72" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600">低云 1 km</text>
+    <text x="180" y="626" fill="#F4F2EC" fill-opacity="0.72" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600">低云 1.5 km</text>
     <text x="180" y="660" fill="#F4F2EC" fill-opacity="0.55" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="20">已进入地球阴影，照不到</text>
   </g>
 

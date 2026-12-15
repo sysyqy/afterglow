@@ -234,8 +234,11 @@ export function segmentTransmittance(
   tau += cloudTau(cloudHigh, CLOUD_BASE_KM.high, CLOUD_TOP_KM.high,
     rayHeightKm, CLOUD_EXTINCTION.high);
 
+  // 降水消光：光束海拔越低、穿过的雨柱越厚；0 km 贴地时取满值。
+  // 旧版直接乘 rayHeightKm，在 0 km 时恒为 0（暴雨也不衰减）。
   if (precipitationMm > 0.0 && rayHeightKm < CLOUD_TOP_KM.mid) {
-    tau += PRECIP_EXTINCTION * precipitationMm * rayHeightKm;
+    const heightFactor = Math.max(0.0, 1.0 - rayHeightKm / CLOUD_TOP_KM.high);
+    tau += PRECIP_EXTINCTION * precipitationMm * heightFactor;
   }
 
   return Math.exp(-tau);
@@ -276,7 +279,8 @@ function localTransmittance(segments) {
  *
  * 优先报上游挡光（那是"被预报骗了"的主因）；没有上游挡光时才报本地阴天。
  */
-function blockedReason(points, segments) {
+function blockedReason(points, segments, eventKind = 'sunset') {
+  const side = eventKind === 'sunrise' ? '东侧' : '西侧';
   if (segments.length === 0) return { blockType: BLOCK_NONE, reason: '', distanceKm: null };
 
   // ---- 上游挡光：在 > 85 km 的段里找透射率跌幅最大的那一段
@@ -310,7 +314,7 @@ function blockedReason(points, segments) {
     const hi = p.distanceKm;
     return {
       blockType: BLOCK_UPSTREAM,
-      reason: `西侧 ${lo.toFixed(0)}~${hi.toFixed(0)} km 处${name}高达 ${pct.toFixed(0)}%，`
+      reason: `${side} ${lo.toFixed(0)}~${hi.toFixed(0)} km 处${name}高达 ${pct.toFixed(0)}%，`
         + '红光在半路被云墙截断，头顶再干净也看不到',
       distanceKm: hi,
     };
@@ -375,7 +379,7 @@ function normalizePoints(points) {
  * @param {number} horizonAlphaDeg 地形遮挡仰角（度）
  */
 export function raymarch(sunElevationDeg, points, horizonAlphaDeg = 0.0,
-  observerElevationM = 0.0) {
+  observerElevationM = 0.0, opts = {}) {
   const alpha = Math.max(-HORIZON_ALPHA_MAX_DEG,
     Math.min(HORIZON_ALPHA_MAX_DEG, horizonAlphaDeg));
   if (!points || points.length === 0) {
@@ -428,7 +432,7 @@ export function raymarch(sunElevationDeg, points, horizonAlphaDeg = 0.0,
     occlusion = Math.max(0.15, occlusion - (low - LOW_CLOUD_OCCLUSION_THRESHOLD) * 2.5);
   }
 
-  const br = blockedReason(ordered, segments);
+  const br = blockedReason(ordered, segments, opts.eventKind || 'sunset');
   const localT = localTransmittance(segments);
 
   return {
