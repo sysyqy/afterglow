@@ -210,23 +210,26 @@ def _verdict(score: float | None, confidence: str, is_clear: bool,
     if score is None:
         return "数据不足，无法判断"
     if is_clear:
-        return "晴空微霞，无火烧云"
-    if blocked and score < 30:
-        return "别出门，红光被挡死了"
+        return "晴空微霞，没有火烧云"
     if score >= 75:
         if confidence == "low":
-            return "可能大烧但模型分歧大，务必看卫星云图确认"
-        return "值得蹲守"
+            return "有机会烧起来，但三套模型分歧大，出门前看一眼卫星云图"
+        return "值得蹲守，云和光都配合"
     if score >= 55:
         if confidence == "low":
-            return "有戏但分歧大，谨慎出门"
-        return "值得一看"
+            return "有希望，模型意见不一，出发前先看云图"
+        return "值得去看看"
     if score >= 35:
-        return "一般，可看可不看"
+        if blocked:
+            return "云层挡了一部分，有缝隙可以碰碰运气"
+        return "一般，顺路可以看，专程跑要斟酌"
+    if score >= 20:
+        if blocked:
+            return "红光被挡了大半，别专程跑，顺路看一眼就行"
+        return "希望不大，只有很窄的窗口"
     if confidence == "low":
-        return "谨防白跑"
-    return "别抱期望"
-
+        return "按模型数据看希望很小，别白跑"
+    return "希望很小，不建议专程出门"
 
 def _diagnosis(outcomes: list[ModelOutcome], consensus_score: float | None,
                confidence: str, spread: float, is_clear: bool,
@@ -298,13 +301,30 @@ def _diagnosis(outcomes: list[ModelOutcome], consensus_score: float | None,
         names = "、".join(o.label for o in missing)
         lines.append(f"{names} 未返回可评分数据，综合分仅基于其余模型")
 
-    # 兜底：一条都没有时给个诚实的说明，不编原因
+    # 兜底：一条都没有时按有值模型的平均透射率与本地画布量说明分数来源，不编原因
     if not lines:
         if consensus_score is not None:
-            lines.append(
-                f"综合分 {consensus_score:.0f}，光路透射与本地画布均无明显短板，"
-                f"结果主要取决于云量配置"
-            )
+            t_vals = [o.transmittance for o in usable
+                      if o.transmittance is not None and math.isfinite(o.transmittance)]
+            c_vals = [o.canvas for o in usable
+                      if o.canvas is not None and math.isfinite(o.canvas)]
+            if t_vals and c_vals:
+                t_avg = sum(t_vals) / len(t_vals)
+                c_avg = sum(c_vals) / len(c_vals)
+                if t_avg < 0.35:
+                    weak = "上游 400 km 光路透射偏低"
+                elif c_avg < 0.25:
+                    weak = "本地可受光云量偏少"
+                else:
+                    weak = "云量与透射的配合"
+                lines.append(
+                    f"综合分 {consensus_score:.0f}：光路平均透射 {t_avg * 100:.0f}%，"
+                    f"本地可受光云量 {c_avg * 100:.0f}%，主要受{weak}影响"
+                )
+            else:
+                lines.append(
+                    f"综合分 {consensus_score:.0f}，由在线模型的云量、透射率与遮挡计算加权得出"
+                )
         else:
             lines.append("三套模型都没有返回可评分的数据")
 
