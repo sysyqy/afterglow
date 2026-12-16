@@ -12,8 +12,8 @@
  */
 
 import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.mjs';
-import { compass16, compassZh } from '../core/compass.js?v=202612160345';
-import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612160345';
+import { compass16, compassZh } from '../core/compass.js?v=202612161517';
+import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612161517';
 
 export { compass16, compassZh };
 
@@ -198,6 +198,54 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     return { data: bitmap };
   });
 
+  // ---- 底图风格（设置中心切换）：卫星写实 / 暗夜极简 / 地形
+  const BASE_STYLES = {
+    satellite: {
+      tiles: IMAGERY_TILES, attribution: ATTRIBUTION, tileSize: 256, maxzoom: 18,
+      paint: {
+        'raster-saturation': -0.14, 'raster-contrast': 0.04,
+        'raster-brightness-min': 0.02, 'raster-brightness-max': 0.94,
+      },
+    },
+    dark: {
+      tiles: 'https://basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png',
+      attribution: '&copy; <a href="https://carto.com/attributions">CARTO</a> &copy; OpenStreetMap contributors',
+      tileSize: 256, maxzoom: 20,
+      paint: {
+        'raster-saturation': -0.2, 'raster-contrast': 0.12,
+        'raster-brightness-min': 0.0, 'raster-brightness-max': 0.82,
+      },
+    },
+    terrain: {
+      tiles: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}',
+      attribution: 'Terrain &copy; Esri, National Geographic, DeLorme, HERE',
+      tileSize: 256, maxzoom: 13,
+      paint: {
+        'raster-saturation': 0.08, 'raster-contrast': 0.06,
+        'raster-brightness-min': 0.0, 'raster-brightness-max': 1.0,
+      },
+    },
+  };
+  let baseStyle = 'satellite';
+
+  /** 应用底图风格：换瓦片源 + 调色（源未加载时静默跳过）。 */
+  const applyBaseStyle = (key) => {
+    const spec = BASE_STYLES[key] || BASE_STYLES.satellite;
+    baseStyle = BASE_STYLES[key] ? key : 'satellite';
+    try {
+      const src = map.getSource(SRC.imagery);
+      if (src && typeof src.setTiles === 'function') {
+        src.setTiles([spec.tiles]);
+      }
+      for (const [prop, value] of Object.entries(spec.paint)) {
+        try { map.setPaintProperty(LAYER.imagery, prop, value); } catch { /* 忽略 */ }
+      }
+      try { map.setLayoutProperty(LAYER.imagery, 'visibility', 'visible'); } catch { /* 忽略 */ }
+    } catch {
+      /* 样式尚未加载 */
+    }
+  };
+
   const style = {
     version: 8,
     glyphs: GLYPHS,
@@ -373,25 +421,23 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     } catch (err) {
       console.warn('[map] setSky 不可用：', err.message || err);
     }
-    // 底图卫星影像：降饱和压对比 + 少量大气融合，缓解 Esri 不同批次影像拼接色差
-    try {
-      map.setPaintProperty(LAYER.imagery, 'raster-saturation', -0.14);
-      map.setPaintProperty(LAYER.imagery, 'raster-contrast', 0.04);
-      map.setPaintProperty(LAYER.imagery, 'raster-brightness-min', 0.02);
-      map.setPaintProperty(LAYER.imagery, 'raster-brightness-max', 0.94);
-    } catch { /* 忽略 */ }
+    // 底图：按当前风格套用瓦片与调色（默认卫星写实）
+    applyBaseStyle(baseStyle);
     return applied;
   };
   map.on('style.load', applyProjectionAndSky);
 
-  // 昼夜明暗定时刷新
-  const nightTimer = setInterval(() => {
-    subsolar = { ...subsolarPoint(new Date()), lonRad: 0 };
+  /** 用指定时刻的太阳直射点刷新昼夜明暗层（时间轴拖动 / 播放时调用）。 */
+  const setSubsolarTime = (date) => {
+    subsolar = { ...subsolarPoint(date || new Date()), lonRad: 0 };
     subsolar.lonRad = subsolar.lonDeg * Math.PI / 180;
     nightToken = Date.now();
     const src = map.getSource(SRC.night);
     if (src) src.setTiles([`${nightProtocol}://v${nightToken}/{z}/{x}/{y}`]);
-  }, NIGHT_REFRESH_MS);
+  };
+
+  // 昼夜明暗定时刷新
+  const nightTimer = setInterval(() => setSubsolarTime(new Date()), NIGHT_REFRESH_MS);
 
   // 用户主动操作地图：开局定位期间据此判断要不要继续自动飞镜
   for (const ev of ['dragstart', 'wheel', 'touchstart']) {
@@ -454,6 +500,27 @@ export function createMapController({ containerId, onPick, onUserInput }) {
 
     /** 外观模式只影响界面，不改变地球底图。 */
     setSurface() {},
+
+    /** 切换底图风格：'satellite' | 'dark' | 'terrain'。 */
+    setBaseStyle(key) {
+      applyBaseStyle(key);
+    },
+
+    getBaseStyle: () => baseStyle,
+
+    /** 把昼夜明暗层同步到某个时刻（时间轴拖动 / 播放时用）。 */
+    setTime(date) {
+      setSubsolarTime(date);
+    },
+
+    /** 画质档位：省电档降低像素比（地图与星空）。 */
+    setQuality(level) {
+      const dpr = level === 'power' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      try {
+        if (typeof map.setPixelRatio === 'function') map.setPixelRatio(dpr);
+      } catch { /* 忽略 */ }
+      document.documentElement.dataset.quality = level || 'balanced';
+    },
 
     /**
      * 定位到某点并放标点。

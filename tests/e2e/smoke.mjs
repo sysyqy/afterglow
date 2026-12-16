@@ -152,7 +152,7 @@ console.log('  四时段切换:', slotSwitchOk ? 'PASS' : 'FAIL');
 
 console.log('\n=== 5. 主题切换 ===');
 const surfaces = [];
-for (const mode of ['light', 'dark', 'auto']) {
+for (const mode of ['light', 'dark']) {
   try {
     await page.click(`#theme-seg .segmented-btn[data-mode="${mode}"]`);
     await page.waitForTimeout(700);
@@ -188,15 +188,19 @@ try {
   console.log('  FAIL', e.message.slice(0, 100));
 }
 
-console.log('\n=== 7. 海报导出 ===');
+console.log('\n=== 7. 导出工坊 ===');
 try {
+  await page.click('#btn-poster');
+  await page.waitForTimeout(400);
+  const tabs = await page.locator('#workshop-tabs .workshop-tab').count();
   const [dl] = await Promise.all([
     page.waitForEvent('download', { timeout: 8000 }),
-    page.click('#btn-poster'),
+    page.click('#workshop-download'),
   ]);
   const name = dl.suggestedFilename();
   await dl.saveAs(path.join(OUT, name));
-  console.log('  导出成功:', name);
+  console.log('  导出成功:', name, `模板数=${tabs}`);
+  await page.click('#btn-workshop-close');
 } catch (e) {
   console.log('  FAIL', e.message.slice(0, 100));
 }

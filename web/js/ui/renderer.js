@@ -5,11 +5,17 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS, MODES } from '../state/theme.js?v=202612160345';
-import { MODEL_LABELS } from '../services/weather.js?v=202612160345';
-import { createProfileCanvas } from './profile-canvas.js?v=202612160345';
-import { exportPoster } from './poster-export.js?v=202612160345';
-import { SLOTS } from './viewmodel.js?v=202612160345';
+import { MODE_LABELS, MODES } from '../state/theme.js?v=202612161517';
+import {
+  BASE_STYLES, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
+} from '../state/settings.js?v=202612161517';
+import { MODEL_LABELS } from '../services/weather.js?v=202612161517';
+import { solarPosition } from '../core/astro.js?v=202612161517';
+import { createProfileCanvas } from './profile-canvas.js?v=202612161517';
+import {
+  DEFAULT_AUTHOR, TEMPLATES, buildExportJson, buildPlainText, downloadBlob, renderPoster, renderPosterBlob,
+} from './poster-export.js?v=202612161517';
+import { SLOTS } from './viewmodel.js?v=202612161517';
 
 const $ = (id) => document.getElementById(id);
 
@@ -67,6 +73,9 @@ const CONFIDENCE_TEXT = {
  */
 export function createRenderer({
   onSlotPick, onThemeSwitch, onLocate, onSatelliteToggle, onSearchPick, onRetry,
+  onTimeScrub, onFavoriteToggle, onFavoritePick, onFavoriteRemove,
+  onApplySettings, onClearCache, onSetHome, onUseHome, getHome, getSettings,
+  favorites, onCopyLink,
 }) {
   const els = {
     panel: $('panel'),
@@ -78,6 +87,8 @@ export function createRenderer({
     slots: $('slots'),
     models: $('models'),
     timeline: $('timeline'),
+    favorites: $('favorites'),
+    btnFavorite: $('btn-favorite'),
     profile: $('profile'),
     profileCanvas: $('profile-canvas'),
     profileTip: $('profile-tip'),
@@ -90,18 +101,42 @@ export function createRenderer({
     btnPoster: $('btn-poster'),
     btnSatellite: $('btn-satellite'),
     btnLocate: $('btn-locate'),
+    btnSettings: $('btn-settings'),
     themeSeg: $('theme-seg'),
     searchInput: $('search'),
     searchList: $('search-results'),
     satelliteBar: $('satellite-bar'),
     toast: $('toast'),
     handle: $('drawer-handle'),
+    settingsDrawer: $('settings-drawer'),
+    settingsOverlay: $('settings-overlay'),
+    settingsBody: $('settings-body'),
+    btnSettingsClose: $('btn-settings-close'),
+    workshop: $('workshop'),
+    workshopOverlay: $('workshop-overlay'),
+    workshopTabs: $('workshop-tabs'),
+    workshopPreview: $('workshop-preview'),
+    workshopShowAuthor: $('workshop-show-author'),
+    workshopAuthor: $('workshop-author'),
+    btnWorkshopClose: $('btn-workshop-close'),
+    btnWorkshopDownload: $('workshop-download'),
+    btnCopyText: $('workshop-copy-text'),
+    btnCopyLink: $('workshop-copy-link'),
+    btnExportJson: $('workshop-export-json'),
   };
 
   let currentVm = null;
   let currentSlotKey = null;
   let profile = null;
   let toastTimer = null;
+  let profileSunElev = null; // 拖动时间轴时的临时太阳高度角（null = 用 slot 原值）
+  let scrubColor = null;     // 拖动时间轴时的临时霞光色
+  let workshopTpl = 'magazine';
+  let workshopAuthor = '';
+  let workshopShowAuthor = true;
+  let workshopOpen = false;
+  let settingsOpen = false;
+  let favoritesSort = 'todaySunrise';
 
   // ---------------------------------------------------------------- 提示条
   function toast(msg) {
@@ -154,9 +189,10 @@ export function createRenderer({
   // ---------------------------------------------------------------- 微气候胶囊
   function renderClimate(vm) {
     const c = vm.climate || {};
+    const s = getSettings ? getSettings() : {};
     const items = [];
     if (c.temperatureC != null) {
-      items.push(`<span class="climate-item"><strong class="tnum">${c.temperatureC.toFixed(1)}°C</strong></span>`);
+      items.push(`<span class="climate-item"><strong class="tnum">${formatTemp(c.temperatureC, s.tempUnit)}</strong></span>`);
     }
     // 数据层字段名已改：weatherText（不再是 weatherCode）、
     // visibilityKm / gfsVisibilityM（不再是 visibilityM）。
@@ -171,7 +207,7 @@ export function createRenderer({
       items.push(`<span class="climate-item">能见度 <strong class="tnum">${visKm.toFixed(0)}</strong> km</span>`);
     }
     if (c.windSpeedMs != null) {
-      items.push(`<span class="climate-item">风 <strong class="tnum">${c.windSpeedMs.toFixed(1)}</strong> m/s</span>`);
+      items.push(`<span class="climate-item">风 <strong class="tnum">${formatWind(c.windSpeedMs, s.speedUnit)}</strong></span>`);
     }
     if (c.humidity != null) {
       items.push(`<span class="climate-item">湿度 <strong class="tnum">${c.humidity.toFixed(0)}</strong>%</span>`);
@@ -288,7 +324,27 @@ export function createRenderer({
     const span = Math.max(1, t1 - t0);
     const pct = (ms) => ((ms - t0) / span) * 100;
 
-    // 最佳窗口在 marks 之间插值
+    // 交互式滑块：以时间轴帧（3 分钟步长）为刻度，拖动联动地球晨昏线、剖面入射角与霞光色
+    const frames = slot.timeline || [];
+    const fT0 = frames.length ? new Date(frames[0].utcIso).getTime() : t0;
+    const fT1 = frames.length ? new Date(frames[frames.length - 1].utcIso).getTime() : t1;
+    const fSpan = Math.max(1, fT1 - fT0);
+    const fPct = (ms) => Math.max(0, Math.min(100, ((ms - fT0) / fSpan) * 100));
+
+    // 初始选中帧：最接近事件时刻
+    let initMs = t0;
+    if (frames.length) {
+      const target = vm?.slots?.find((s) => s.key === currentSlotKey)?.when?.getTime?.() ?? t0;
+      let best = frames[0];
+      let bestD = Infinity;
+      for (const f of frames) {
+        const d = Math.abs(new Date(f.utcIso).getTime() - target);
+        if (d < bestD) { bestD = d; best = f; }
+      }
+      initMs = new Date(best.utcIso).getTime();
+    }
+
+    // 最佳窗口
     let windowHtml = '';
     if (ws && we && slot.timeline?.length) {
       const f0 = slot.timeline.find((f) => f.localTime === ws);
@@ -296,8 +352,8 @@ export function createRenderer({
       if (f0 && f1) {
         const a = new Date(f0.utcIso).getTime();
         const b = new Date(f1.utcIso).getTime();
-        const left = Math.max(0, Math.min(100, pct(a)));
-        const right = Math.max(0, Math.min(100, pct(b)));
+        const left = Math.max(0, Math.min(100, fPct(a)));
+        const right = Math.max(0, Math.min(100, fPct(b)));
         windowHtml = `<div class="timeline-window" style="left:${left.toFixed(1)}%;width:${Math.max(2, right - left).toFixed(1)}%"></div>`;
       }
     }
@@ -305,29 +361,26 @@ export function createRenderer({
     // 现在指针
     let nowHtml = '';
     const nowMs = vm.generatedAt.getTime();
-    if (nowMs >= t0 && nowMs <= t1) {
-      nowHtml = `<div class="timeline-now" style="left:${pct(nowMs).toFixed(1)}%"></div>`;
+    if (nowMs >= fT0 && nowMs <= fT1) {
+      nowHtml = `<div class="timeline-now" style="left:${fPct(nowMs).toFixed(1)}%"></div>`;
     }
 
-    // 相邻标注太近会压在一起（实测"蓝调尽"与"天文暮"重叠）。
-    // 优先保证六个时刻都在：先按名称优先级排（日出/日落 > 蓝调 > 天文），
-    // 间距不足 8% 时才舍弃低优先级的那个。
-    // 相邻标注挤在一起时**不舍弃**，改放第二行——六个时刻都有用，
-    // 筛掉「蓝调始」会让时间轴缺一个关键节点。
+    // 六个晨昏标注（挤在一起时分行，避免重叠）
     const placed = [];
     const rowOf = new Map();
     for (const m of marks) {
-      const x = pct(m.atMs);
+      const x = fPct(m.atMs);
       let row = 0;
       while (placed.some((q) => q.row === row && Math.abs(q.x - x) < 13)) row++;
       placed.push({ x, row });
       rowOf.set(m.name, row);
     }
     const marksHtml = marks.map((m) => {
-      const x = pct(m.atMs);
+      const x = fPct(m.atMs);
       const row = rowOf.get(m.name) || 0;
+      const shift = x < 8 ? '0' : x > 92 ? '-100%' : '-50%';
       return `
-      <div class="timeline-mark" data-row="${row}" style="left:${x.toFixed(1)}%">
+      <div class="timeline-mark" data-row="${row}" style="left:${x.toFixed(1)}%;transform:translateX(${shift})">
         <span class="timeline-mark-name">${esc(m.name)}</span>
         <span class="timeline-mark-time">${esc(m.time)}</span>
       </div>`;
@@ -338,10 +391,152 @@ export function createRenderer({
       + (peak ? ` · 最艳 <strong class="tnum">${esc(peak)}</strong>` : '')
       : '暂无最佳出片时间窗';
 
+    const settings = getSettings ? getSettings() : {};
     els.timeline.innerHTML = `
-      <div class="timeline-track">${windowHtml}${nowHtml}</div>
+      <div class="timeline-scrub" id="timeline-scrub" role="slider" tabindex="0"
+           aria-label="晨昏时间轴，可拖动或播放" aria-valuemin="0" aria-valuemax="100"
+           aria-valuenow="0">
+        <div class="timeline-track">${windowHtml}${nowHtml}
+          <div class="timeline-thumb" id="timeline-thumb" style="left:${fPct(initMs).toFixed(1)}%"></div>
+        </div>
+      </div>
+      <div class="timeline-readout">
+        <span><button class="timeline-play" id="timeline-play" type="button" aria-pressed="false">▶ 播放</button>
+        <strong id="timeline-time" class="tnum">${esc(slot.whenLocal)}</strong></span>
+        <span class="timeline-elev tnum" id="timeline-elev">${Number.isFinite(slot.elevationDeg) ? `太阳 ${slot.elevationDeg.toFixed(1)}°` : ''}</span>
+      </div>
       <div class="timeline-marks">${marksHtml}</div>
       <p class="timeline-window-label">${label}</p>`;
+
+    // ---- 交互绑定
+    const scrub = els.timeline.querySelector('#timeline-scrub');
+    const thumb = els.timeline.querySelector('#timeline-thumb');
+    const timeEl = els.timeline.querySelector('#timeline-time');
+    const elevEl = els.timeline.querySelector('#timeline-elev');
+    const playBtn = els.timeline.querySelector('#timeline-play');
+    if (!scrub || !thumb) return;
+
+    const nearestFrame = (ms) => {
+      if (!frames.length) return null;
+      let best = frames[0];
+      let bestD = Infinity;
+      for (const f of frames) {
+        const d = Math.abs(new Date(f.utcIso).getTime() - ms);
+        if (d < bestD) { bestD = d; best = f; }
+      }
+      return best;
+    };
+
+    const applyFrameAt = (ms, silent = false) => {
+      const clamped = Math.max(fT0, Math.min(fT1, ms));
+      const frame = nearestFrame(clamped);
+      const at = frame ? new Date(frame.utcIso).getTime() : clamped;
+      const pctNow = fPct(at);
+      thumb.style.left = `${pctNow.toFixed(1)}%`;
+      scrub.setAttribute('aria-valuenow', String(Math.round(pctNow)));
+      scrub.setAttribute('aria-valuetext', frame ? frame.localTime : '');
+      if (frame) {
+        timeEl.textContent = formatClock(frame.localTime, settings.timeFormat);
+        elevEl.textContent = `太阳 ${frame.sunElevationDeg.toFixed(1)}° · 强度 ${(frame.intensity * 100).toFixed(0)}%`;
+        profileSunElev = frame.sunElevationDeg;
+        scrubColor = frame.glowColor || null;
+        // 霞光色块实时更新
+        const sw = els.swatches?.querySelector('.swatch');
+        if (sw && scrubColor) {
+          sw.style.background = scrubColor;
+          sw.classList.toggle('is-light', isLightColor(scrubColor));
+          const hexEl = sw.querySelector('.swatch-hex');
+          if (hexEl) hexEl.textContent = scrubColor;
+        }
+        // 剖面图联动入射角与霞光色
+        const slotNow = currentVm?.slots?.find((s) => s.key === currentSlotKey);
+        if (slotNow && !slotNow.empty) {
+          renderProfile(slotNow, currentVm, { sunElevationDeg: profileSunElev, accent: scrubColor || undefined });
+        }
+        if (typeof onTimeScrub === 'function') {
+          onTimeScrub({ ms: at, frame, azimuthDeg: slotNow?.azimuthDeg });
+        }
+      } else if (!silent) {
+        timeEl.textContent = fmtLocalHHMM(new Date(clamped), currentVm?.utcOffsetHours ?? 0);
+      }
+    };
+
+    const msFromClientX = (clientX) => {
+      const rect = scrub.getBoundingClientRect();
+      const t = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      return fT0 + t * fSpan;
+    };
+
+    let dragging = false;
+    let playTimer = null;
+
+    const stopPlay = () => {
+      if (playTimer) { clearInterval(playTimer); playTimer = null; }
+      if (playBtn) { playBtn.setAttribute('aria-pressed', 'false'); playBtn.textContent = '▶ 播放'; }
+    };
+    const startPlay = () => {
+      if (!frames.length) return;
+      stopPlay();
+      playBtn.setAttribute('aria-pressed', 'true');
+      playBtn.textContent = '⏸ 暂停';
+      let idx = 0;
+      const cur = thumb.style.left;
+      // 从当前指针最近帧开始
+      const nowMsVal = fT0 + (parseFloat(cur) / 100) * fSpan;
+      let bestD = Infinity;
+      for (let i = 0; i < frames.length; i++) {
+        const d = Math.abs(new Date(frames[i].utcIso).getTime() - nowMsVal);
+        if (d < bestD) { bestD = d; idx = i; }
+      }
+      playTimer = setInterval(() => {
+        if (!document.body.contains(scrub)) { stopPlay(); return; }
+        idx = (idx + 1) % frames.length;
+        applyFrameAt(new Date(frames[idx].utcIso).getTime());
+      }, 240);
+    };
+
+    scrub.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      stopPlay();
+      scrub.classList.add('is-dragging');
+      try { scrub.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+      applyFrameAt(msFromClientX(e.clientX));
+    });
+    scrub.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      applyFrameAt(msFromClientX(e.clientX));
+    });
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      scrub.classList.remove('is-dragging');
+    };
+    scrub.addEventListener('pointerup', endDrag);
+    scrub.addEventListener('pointercancel', endDrag);
+    scrub.addEventListener('keydown', (e) => {
+      if (!frames.length) return;
+      const curMs = fT0 + (parseFloat(thumb.style.left) / 100) * fSpan;
+      const stepMs = e.shiftKey ? 15 * 60000 : 3 * 60000;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        stopPlay();
+        applyFrameAt(curMs - stepMs);
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        stopPlay();
+        applyFrameAt(curMs + stepMs);
+      } else if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        if (playTimer) stopPlay(); else startPlay();
+      }
+    });
+    playBtn?.addEventListener('click', () => {
+      if (playTimer) stopPlay(); else startPlay();
+    });
+
+    // 重置到事件时刻
+    applyFrameAt(initMs, true);
+    // 清理：切时段/换城市时旧 DOM 被替换，定时器自然停
   }
 
   // ---------------------------------------------------------------- 色卡
@@ -370,17 +565,21 @@ export function createRenderer({
   }
 
   // ---------------------------------------------------------------- 剖面图
-  function renderProfile(slot, vm) {
+  function renderProfile(slot, vm, overrides = {}) {
     if (!profile) {
       profile = createProfileCanvas({ canvas: els.profileCanvas, tip: els.profileTip });
     }
+    const elev = Number.isFinite(overrides.sunElevationDeg)
+      ? overrides.sunElevationDeg
+      : (Number.isFinite(profileSunElev) ? profileSunElev : (slot.elevationDeg ?? -2));
     profile.draw({
       points: slot.profilePoints || [],
-      sunElevationDeg: slot.elevationDeg ?? -2,
+      sunElevationDeg: elev,
       horizonDeg: slot.terrain?.horizonDeg ?? 0,
       // #4：旧版把地平线俯角 dipDeg 当成纬度弧长乘 111000，100 m 海拔算出 32.9 km，
       // 观测点直接飞出 14 km 纵轴顶部。直接用 vm.elevationM。
       observerElevationM: Number.isFinite(vm?.elevationM) ? vm.elevationM : 0,
+      accent: overrides.accent || scrubColor || undefined,
     });
   }
 
@@ -559,16 +758,344 @@ export function createRenderer({
   });
   els.btnLocate?.addEventListener('click', () => onLocate());
   els.btnSatellite?.addEventListener('click', () => onSatelliteToggle());
-  els.btnPoster?.addEventListener('click', async () => {
-    if (!currentVm || !currentSlotKey) return;
+  els.btnPoster?.addEventListener('click', () => openWorkshop());
+
+  // ---------------------------------------------------------------- 收藏
+  els.btnFavorite?.addEventListener('click', () => {
+    if (!currentVm) return;
     const slot = currentVm.slots.find((s) => s.key === currentSlotKey);
-    if (!slot || slot.empty) { toast('该时段没有数据，无法导出海报'); return; }
-    try {
-      const name = await exportPoster(currentVm, slot);
-      toast(`海报已导出：${name}`);
-    } catch (err) {
-      toast(`海报导出失败：${err.message || err}`);
+    if (typeof onFavoriteToggle === 'function') {
+      onFavoriteToggle({
+        name: currentVm.name,
+        lat: currentVm.latitude,
+        lon: currentVm.longitude,
+        scores: scoresOf(currentVm),
+      });
     }
+    syncFavoriteButton();
+  });
+
+  function scoresOf(vm) {
+    const out = {};
+    for (const s of vm?.slots || []) {
+      if (!s.empty && Number.isFinite(s.score)) out[s.key] = s.score;
+    }
+    return out;
+  }
+
+  function syncFavoriteButton() {
+    if (!els.btnFavorite || !currentVm || !favorites) return;
+    const on = favorites.has(currentVm.latitude, currentVm.longitude);
+    els.btnFavorite.setAttribute('aria-pressed', String(on));
+    els.btnFavorite.title = on ? '已收藏，点击取消' : '收藏该机位';
+    els.btnFavorite.setAttribute('aria-label', on ? '取消收藏该机位' : '收藏该机位');
+  }
+
+  const SLOT_SHORT = {
+    todaySunrise: '今朝', todaySunset: '今晚', tomorrowSunrise: '明朝', tomorrowSunset: '明晚',
+  };
+
+  function renderFavorites() {
+    if (!els.favorites || !favorites) return;
+    const list = favorites.getAll();
+    if (!list.length) {
+      els.favorites.innerHTML = '<p class="favorites-empty">还没有收藏。点击面板右上角星标，把常用机位存下来，按今朝 / 今晚分数对比。</p>';
+      return;
+    }
+    const sorted = [...list].sort((a, b) => {
+      const av = a.scores?.[favoritesSort] ?? -1;
+      const bv = b.scores?.[favoritesSort] ?? -1;
+      return bv - av;
+    });
+    const tabs = [['todaySunrise', '按今朝'], ['todaySunset', '按今晚']].map(([k, label]) => (
+      `<button type="button" data-sort="${k}" aria-pressed="${favoritesSort === k}">${label}</button>`
+    )).join('');
+    const items = sorted.map((f) => {
+      const active = currentVm && favorites.has(currentVm.latitude, currentVm.longitude)
+        && Math.abs(currentVm.latitude - f.lat) < 0.0006 && Math.abs(currentVm.longitude - f.lon) < 0.0006;
+      const scores = ['todaySunrise', 'todaySunset'].map((k) => {
+        const v = f.scores?.[k];
+        const isZero = Number.isFinite(v) && v < 0.5;
+        return `<span class="fav-score ${isZero ? 'is-zero' : ''}"><b>${Number.isFinite(v) ? (isZero ? '0' : v.toFixed(0)) : '—'}</b>${SLOT_SHORT[k]}</span>`;
+      }).join('');
+      return `
+        <div class="fav-item ${active ? 'is-active' : ''}" data-id="${esc(f.id)}">
+          <button class="fav-main" type="button" data-act="pick" data-id="${esc(f.id)}">
+            <span class="fav-name">${esc(f.name)}</span>
+            <span class="fav-coords tnum">${f.lat.toFixed(2)}°, ${f.lon.toFixed(2)}°</span>
+          </button>
+          <span class="fav-scores">${scores}</span>
+          <button class="fav-remove" type="button" data-act="remove" data-id="${esc(f.id)}" aria-label="移除收藏" title="移除收藏">×</button>
+        </div>`;
+    }).join('');
+    els.favorites.innerHTML = `<div class="fav-sort" role="group" aria-label="排序方式">${tabs}</div>${items}`;
+  }
+
+  els.favorites?.addEventListener('click', (e) => {
+    const sortBtn = e.target?.closest?.('.fav-sort button');
+    if (sortBtn) {
+      favoritesSort = sortBtn.dataset.sort;
+      renderFavorites();
+      return;
+    }
+    const act = e.target?.closest?.('[data-act]');
+    if (!act || !favorites) return;
+    const id = act.dataset.id;
+    if (act.dataset.act === 'remove') {
+      if (typeof onFavoriteRemove === 'function') onFavoriteRemove(id);
+      else favorites.remove(id);
+      renderFavorites();
+      syncFavoriteButton();
+    } else if (act.dataset.act === 'pick') {
+      const fav = favorites.getAll().find((f) => f.id === id);
+      if (fav && typeof onFavoritePick === 'function') {
+        onFavoritePick({ lat: fav.lat, lon: fav.lon, name: fav.name });
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------- 设置中心
+  function setSettingsOpen(open) {
+    settingsOpen = !!open;
+    if (!els.settingsDrawer) return;
+    els.settingsDrawer.hidden = !settingsOpen;
+    if (els.settingsOverlay) els.settingsOverlay.hidden = !settingsOpen;
+    els.settingsDrawer.setAttribute('aria-hidden', String(!settingsOpen));
+    els.btnSettings?.setAttribute('aria-expanded', String(settingsOpen));
+    if (settingsOpen) renderSettings();
+  }
+
+  function segButtons(key, options, current) {
+    return Object.entries(options).map(([val, label]) => (
+      `<button type="button" data-key="${key}" data-val="${esc(val)}" aria-pressed="${val === current}">${esc(label)}</button>`
+    )).join('');
+  }
+
+  function renderSettings() {
+    if (!els.settingsBody) return;
+    const s = getSettings ? getSettings() : {};
+    const home = getHome ? getHome() : null;
+    els.settingsBody.innerHTML = `
+      <div class="set-group">
+        <span class="set-label">默认常驻城市</span>
+        <div class="set-home">
+          <div class="set-home-current">
+            <span>${home ? `${esc(home.name)} · ${home.lat.toFixed(2)}°, ${home.lon.toFixed(2)}°` : '未设置（打开时先尝试定位）'}</span>
+            ${home ? '<button class="btn" type="button" data-act="use-home">前往</button>' : ''}
+          </div>
+          <div class="set-home-actions">
+            <button class="btn" type="button" data-act="set-home">设为当前机位</button>
+            ${home ? '<button class="btn" type="button" data-act="clear-home">清除</button>' : ''}
+          </div>
+          <p class="set-hint">设置后，打开页面若定位失败或没有分享参数，会直接加载常驻城市。</p>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <span class="set-label">温度单位</span>
+        <div class="set-seg">${segButtons('tempUnit', { c: '°C', f: '°F' }, s.tempUnit)}</div>
+      </div>
+
+      <div class="set-group">
+        <span class="set-label">风速单位</span>
+        <div class="set-seg">${segButtons('speedUnit', { ms: 'm/s', kmh: 'km/h' }, s.speedUnit)}</div>
+      </div>
+
+      <div class="set-group">
+        <span class="set-label">时间格式</span>
+        <div class="set-seg">${segButtons('timeFormat', { '24h': '24 小时', '12h': '12 小时' }, s.timeFormat)}</div>
+      </div>
+
+      <div class="set-group">
+        <span class="set-label">底图风格</span>
+        <div class="set-seg">${segButtons('baseStyle', BASE_STYLES, s.baseStyle)}</div>
+      </div>
+
+      <div class="set-group">
+        <span class="set-label">天色模式</span>
+        <div class="set-seg">${segButtons('skyMode', SKY_MODES, s.skyMode)}</div>
+      </div>
+
+      <div class="set-group">
+        <span class="set-label">画质档位</span>
+        <div class="set-seg">${segButtons('quality', QUALITY_LABELS, s.quality)}</div>
+        <p class="set-hint">省电档降低地图渲染像素比，适合手机长时间开着。</p>
+      </div>
+
+      <div class="set-group">
+        <span class="set-label">缓存</span>
+        <div class="set-home-actions">
+          <button class="btn set-danger" type="button" data-act="clear-cache">一键清缓存</button>
+        </div>
+        <p class="set-hint">清掉气象数据缓存与本地偏好之外的临时数据，不会退出收藏。</p>
+      </div>`;
+  }
+
+  els.btnSettings?.addEventListener('click', () => setSettingsOpen(!settingsOpen));
+  els.btnSettingsClose?.addEventListener('click', () => setSettingsOpen(false));
+  els.settingsOverlay?.addEventListener('click', () => setSettingsOpen(false));
+  els.settingsBody?.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('button');
+    if (!btn) return;
+    if (btn.dataset.key) {
+      const { key, val } = btn.dataset;
+      if (typeof onApplySettings === 'function') onApplySettings({ [key]: val });
+      renderSettings();
+      return;
+    }
+    const act = btn.dataset.act;
+    if (act === 'set-home' && typeof onSetHome === 'function') {
+      onSetHome();
+      renderSettings();
+    } else if (act === 'clear-home') {
+      if (typeof onApplySettings === 'function') onApplySettings({ homeCity: null });
+      renderSettings();
+    } else if (act === 'use-home' && typeof onUseHome === 'function') {
+      setSettingsOpen(false);
+      onUseHome();
+    } else if (act === 'clear-cache' && typeof onClearCache === 'function') {
+      onClearCache();
+    }
+  });
+
+  // ---------------------------------------------------------------- 导出工坊
+  function currentSlot() {
+    if (!currentVm || !currentSlotKey) return null;
+    return currentVm.slots.find((s) => s.key === currentSlotKey) || null;
+  }
+
+  function workshopOpts() {
+    return {
+      template: workshopTpl,
+      author: workshopAuthor || DEFAULT_AUTHOR,
+      showAuthor: workshopShowAuthor,
+      settings: getSettings ? getSettings() : {},
+    };
+  }
+
+  function renderWorkshopTabs() {
+    if (!els.workshopTabs) return;
+    els.workshopTabs.innerHTML = TEMPLATES.map((t) => `
+      <button class="workshop-tab" type="button" role="tab" data-tpl="${t.id}"
+              aria-selected="${t.id === workshopTpl}">
+        <b>${esc(t.label)}</b>
+        <small>${esc(t.ratio)} · ${esc(t.hint)}</small>
+      </button>`).join('');
+  }
+
+  function renderWorkshopPreview() {
+    const vm = currentVm;
+    const slot = currentSlot();
+    if (!vm || !slot || slot.empty || !els.workshopPreview) return;
+    const canvas = renderPoster(vm, slot, workshopOpts());
+    const preview = els.workshopPreview;
+    preview.width = canvas.width;
+    preview.height = canvas.height;
+    const ctx = preview.getContext('2d');
+    ctx.clearRect(0, 0, preview.width, preview.height);
+    ctx.drawImage(canvas, 0, 0);
+  }
+
+  function openWorkshop() {
+    if (!currentVm || !currentSlotKey) return;
+    const slot = currentSlot();
+    if (!slot || slot.empty) { toast('该时段没有数据，无法导出海报'); return; }
+    workshopOpen = true;
+    if (els.workshop) els.workshop.hidden = false;
+    if (els.workshopOverlay) els.workshopOverlay.hidden = false;
+    els.workshop?.setAttribute('aria-hidden', 'false');
+    if (els.workshopShowAuthor) els.workshopShowAuthor.checked = workshopShowAuthor;
+    if (els.workshopAuthor) els.workshopAuthor.value = workshopAuthor;
+    renderWorkshopTabs();
+    renderWorkshopPreview();
+  }
+
+  function closeWorkshop() {
+    workshopOpen = false;
+    if (els.workshop) els.workshop.hidden = true;
+    if (els.workshopOverlay) els.workshopOverlay.hidden = true;
+    els.workshop?.setAttribute('aria-hidden', 'true');
+  }
+
+  els.btnWorkshopClose?.addEventListener('click', closeWorkshop);
+  els.workshopOverlay?.addEventListener('click', closeWorkshop);
+  els.workshopTabs?.addEventListener('click', (e) => {
+    const tab = e.target?.closest?.('.workshop-tab');
+    if (!tab) return;
+    workshopTpl = tab.dataset.tpl;
+    renderWorkshopTabs();
+    renderWorkshopPreview();
+  });
+  els.workshopShowAuthor?.addEventListener('change', () => {
+    workshopShowAuthor = !!els.workshopShowAuthor.checked;
+    renderWorkshopPreview();
+  });
+  els.workshopAuthor?.addEventListener('input', () => {
+    workshopAuthor = els.workshopAuthor.value;
+    renderWorkshopPreview();
+  });
+
+  async function copyText(text, okMsg) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      toast(okMsg || '已复制');
+    } catch (err) {
+      toast(`复制失败：${err.message || err}`);
+    }
+  }
+
+  els.btnWorkshopDownload?.addEventListener('click', async () => {
+    const vm = currentVm;
+    const slot = currentSlot();
+    if (!vm || !slot || slot.empty) return;
+    try {
+      const { blob } = await renderPosterBlob(vm, slot, workshopOpts());
+      const safe = (vm.name || 'afterglow').replace(/[\\/:*?"<>|]/g, '_');
+      const filename = `afterglow-${workshopTpl}-${safe}-${slot.key}.png`;
+      downloadBlob(blob, filename);
+      toast(`已导出：${filename}`);
+    } catch (err) {
+      toast(`导出失败：${err.message || err}`);
+    }
+  });
+  els.btnCopyText?.addEventListener('click', () => {
+    const vm = currentVm;
+    const slot = currentSlot();
+    if (!vm || !slot || slot.empty) return;
+    copyText(buildPlainText(vm, slot, getSettings ? getSettings() : {}), '已复制纯文本预报');
+  });
+  els.btnCopyLink?.addEventListener('click', () => {
+    const vm = currentVm;
+    if (!vm) return;
+    const link = typeof onCopyLink === 'function' ? onCopyLink() : '';
+    if (link) copyText(link, '已复制直达链接');
+  });
+  els.btnExportJson?.addEventListener('click', () => {
+    const vm = currentVm;
+    const slot = currentSlot();
+    if (!vm || !slot || slot.empty) return;
+    const blob = new Blob([buildExportJson(vm, slot)], { type: 'application/json' });
+    const safe = (vm.name || 'afterglow').replace(/[\\/:*?"<>|]/g, '_');
+    downloadBlob(blob, `afterglow-${safe}-${slot.key}.json`);
+    toast('已导出原始 JSON');
+  });
+
+  // 键盘：Esc 关闭弹层
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (workshopOpen) closeWorkshop();
+    else if (settingsOpen) setSettingsOpen(false);
   });
 
   bindDrawer();
@@ -629,6 +1156,8 @@ export function createRenderer({
     /** 渲染加载骨架。 */
     renderLoading(name) {
       clearProfile();
+      profileSunElev = null;
+      scrubColor = null;
       els.empty.hidden = true;
       els.content.hidden = false;
       els.footer.hidden = true;
@@ -651,6 +1180,8 @@ export function createRenderer({
     render(vm, slotKey) {
       currentVm = vm;
       currentSlotKey = slotKey;
+      profileSunElev = null;
+      scrubColor = null;
       const slot = vm.slots.find((s) => s.key === slotKey) || vm.slots[0];
 
       els.empty.hidden = true;
@@ -672,6 +1203,9 @@ export function createRenderer({
 
       renderClimate(vm);
       renderSlots(vm);
+      renderFavorites();
+      syncFavoriteButton();
+      if (workshopOpen) renderWorkshopPreview();
 
       if (slot.empty) {
         // B18：区分极昼极夜 / 数据失败，不留空黑框与骨架条
@@ -698,6 +1232,35 @@ export function createRenderer({
     },
 
     renderThemeSeg,
+
+    /** 打开设置中心抽屉。 */
+    openSettings: () => setSettingsOpen(true),
+
+    /** 打开导出工坊。 */
+    openWorkshop,
+
+    /** 收藏变更后刷新收藏列表与星标。 */
+    refreshFavorites() {
+      renderFavorites();
+      syncFavoriteButton();
+    },
+
+    /** 设置变更后重绘（单位、天色等）。 */
+    refreshSettings() {
+      if (settingsOpen) renderSettings();
+      if (currentVm) {
+        renderClimate(currentVm);
+        const slot = currentSlot();
+        if (slot && !slot.empty) {
+          renderSwatches(slot);
+          if (scrubColor) {
+            const sw = els.swatches?.querySelector('.swatch');
+            if (sw) { sw.style.background = scrubColor; }
+          }
+          renderProfile(slot, currentVm);
+        }
+      }
+    },
 
     /** 主题切换后只同步 aria-pressed（不重建 DOM，滑块自己会滑）。 */
     syncThemeSeg(mode) {

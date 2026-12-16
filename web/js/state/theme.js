@@ -19,11 +19,14 @@
  * 保留 data-sky 属性做调试与 CSS 兜底，值由插值结果对应的档位决定。
  */
 
-/** localStorage 键。 */
+/** localStorage 键（旧版两档模式，仅作兼容读取）。 */
 const STORAGE_KEY = 'afterglow.theme-mode';
 
-/** 两档模式（自动档已按第 1 节移除）。 */
+/** 两档模式（分段开关只展示浅色 / 深色）。 */
 export const MODES = ['light', 'dark'];
+
+/** 天色模式：跟随天色 / 深色 / 浅色。 */
+export const SKY_MODES = ['sky', 'light', 'dark'];
 
 /** 模式显示名。 */
 export const MODE_LABELS = {
@@ -31,7 +34,7 @@ export const MODE_LABELS = {
   dark: '深色',
 };
 
-/** 默认模式：浅色。 */
+/** 默认模式：跟随天色（太阳低于 -6° 才转深色，17:41 民用昏影仍保持浅色）。 */
 const DEFAULT_MODE = 'light';
 
 /**
@@ -127,8 +130,9 @@ const rgbStr = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
  * @param {Function} [opts.onSurfaceChange]
  * @returns {Object}
  */
-export function createTheme({ root, onSurfaceChange, onRedraw }) {
+export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 'sky' }) {
   let mode = DEFAULT_MODE;
+  let skyMode = SKY_MODES.includes(initialSkyMode) ? initialSkyMode : 'sky';
   let elevationDeg = NaN;
   let azimuthDeg = NaN;
   let sky = 'day';
@@ -142,9 +146,18 @@ export function createTheme({ root, onSurfaceChange, onRedraw }) {
   } catch {
     /* 隐私模式下 localStorage 可能不可用 */
   }
-  // surface 初值必须和已读到的 mode 同源，否则深色首屏先以浅色初始化再切深色，
+
+  /** 跟随天色时：太阳低于 -6°（蓝调之后）才转深色，民用昏影保持浅色。 */
+  const autoSurface = () => (
+    Number.isFinite(elevationDeg) && elevationDeg < -6 ? 'dark' : 'light'
+  );
+  const targetSurface = () => (
+    skyMode === 'dark' ? 'dark' : skyMode === 'light' ? 'light' : autoSurface()
+  );
+
+  // surface 初值必须和当前模式同源，否则深色首屏先以浅色初始化再切深色，
   // 会触发一次 onSurfaceChange 与可见闪烁（#19）。
-  let surface = mode;
+  let surface = skyMode === 'sky' ? 'light' : skyMode;
 
   /** 切换落地后通知外部重绘地图（底图显隐切换后强制一帧重绘）。 */
   const notifyRedraw = () => {
@@ -167,7 +180,8 @@ export function createTheme({ root, onSurfaceChange, onRedraw }) {
   };
 
   const apply = () => {
-    const nextSurface = mode;
+    const nextSurface = targetSurface();
+    mode = nextSurface;
     const nextSky = skyFromSun(elevationDeg, azimuthDeg);
     const surfaceChanged = nextSurface !== surface;
     surface = nextSurface;
@@ -187,14 +201,28 @@ export function createTheme({ root, onSurfaceChange, onRedraw }) {
 
   return {
     getMode: () => mode,
+    getSkyMode: () => skyMode,
     getSurface: () => surface,
     getSky: () => sky,
     getBand: () => bandOf(elevationDeg),
     getElevation: () => elevationDeg,
 
+    /** 设定天色模式（sky 跟随天色 / light / dark），手动档存 localStorage。 */
+    setSkyMode(next) {
+      if (!SKY_MODES.includes(next)) return;
+      skyMode = next;
+      if (next !== 'sky') {
+        try { localStorage.setItem(STORAGE_KEY, next); } catch { /* 忽略 */ }
+      } else {
+        try { localStorage.removeItem(STORAGE_KEY); } catch { /* 忽略 */ }
+      }
+      apply();
+    },
+
     /** 设定模式（light / dark）。 */
     setMode(next) {
       if (!MODES.includes(next)) return;
+      skyMode = next;
       mode = next;
       try {
         localStorage.setItem(STORAGE_KEY, mode);
@@ -269,6 +297,7 @@ export function createTheme({ root, onSurfaceChange, onRedraw }) {
 
       const performSwitch = () => {
         root.classList.add('theme-switching');
+        skyMode = next;
         mode = next;
         try {
           localStorage.setItem(STORAGE_KEY, mode);

@@ -18,7 +18,7 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, segmentTransmittance, rayHeightKm,
-} from '../core/raymarch.js?v=202612160345';
+} from '../core/raymarch.js?v=202612161517';
 
 /**
  * 颜色字符串 + 透明度 → `rgba()`。
@@ -225,6 +225,25 @@ export function createProfileCanvas({ canvas, tip }) {
     ctx.beginPath();
     ctx.arc(xOf(0), yOf(e0Km), 3.5, 0, Math.PI * 2);
     ctx.fill();
+
+    // ---- 状态标注（右上）：晴空 / 受光 / 挡光，晴空也画出完整弧面与光束
+    let status = '晴空 · 无云可染';
+    if (data.status) {
+      status = data.status;
+    } else if (pts.some((p) => (p.cloudLow || 0) + (p.cloudMid || 0) + (p.cloudHigh || 0) > 0.02)) {
+      status = '云层受光';
+    }
+    ctx.save();
+    ctx.font = '600 10px ui-monospace, Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = accent;
+    ctx.fillText(status, W - PAD.right, PAD.top - 8);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = textTertiary;
+    ctx.font = '500 10px ui-monospace, Consolas, monospace';
+    ctx.fillText(`入射角 ${Number.isFinite(elev) ? elev.toFixed(1) : '—'}° · 光束 ${Number.isFinite(effElev) ? effElev.toFixed(1) : '—'}°`, PAD.left + 2, PAD.top - 8);
+    ctx.restore();
 
     // ---- 悬停高亮
     if (hoverIndex >= 0 && hoverIndex < pts.length) {

@@ -50,7 +50,7 @@ import {
   sunApparent,
   solarPosition,
   refractionSaemundsson,
-} from '../core/astro.js?v=202612160345';
+} from '../core/astro.js?v=202612161517';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
@@ -704,6 +704,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
     w: 0,
     h: 0,
     dpr: 1,
+    quality: 'balanced',
     disposed: false,
     timeOverride: null,
     lastSig: '',
@@ -747,7 +748,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
   }
 
   function resize() {
-    state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    state.dpr = state.quality === 'power' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     state.w = canvas.clientWidth || window.innerWidth;
     state.h = canvas.clientHeight || window.innerHeight;
     if (state.w <= 0 || state.h <= 0) return;
@@ -1123,6 +1124,12 @@ export function createStarfield(canvas, { getCamera } = {}) {
     /** 相机 / 时间 / 主题变化后请求重绘（合帧到下一帧，拖动期只做轻量变换）。 */
     update() {
       if (state.visible) schedule();
+    },
+
+    /** 画质档位：省电档把星空贴图 DPR 压到 1。 */
+    setQuality(level) {
+      state.quality = level || 'balanced';
+      resize();
     },
 
     /** 强制重绘（主题切换、时间跳变等）。 */
