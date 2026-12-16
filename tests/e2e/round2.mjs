@@ -10,7 +10,7 @@ import path from 'node:path';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, 'verify', 'round2');
 mkdirSync(OUT, { recursive: true });
-const URL_ = process.env.AFTERGLOW_URL || 'http://127.0.0.1:8765/';
+const URL_ = process.env.AFTERGLOW_URL || 'http://127.0.0.1:8000/';
 
 const fails = [];
 const notes = [];
@@ -53,7 +53,7 @@ for (const id of ['satellite-imagery', 'night-shading', 'site-pin', 'sun-ray']) 
 }
 await page.screenshot({ path: path.join(OUT, 'a2-globe-z2.png') });
 
-// ============ A5 昼夜明暗层（低分辨率栅格 + 自定义协议） ============
+// ============ A5 昼夜明暗层（1024×512 连续夜半球 CanvasSource） ============
 const term = await page.evaluate(() => {
   const m = window.__afterglow.mapCtrl.map;
   const layer = m.getLayer('night-shading');
@@ -63,21 +63,19 @@ const term = await page.evaluate(() => {
   return {
     hasLayer: !!layer,
     layerType: layer?.type || '',
-    tiles: src?.tiles || [],
-    maxzoom: src?.maxzoom ?? null,
-    resampling: m.getPaintProperty('night-shading', 'raster-resampling'),
+    srcType: src?.type || '',
+    coordinates: src?.coordinates?.length || 0,
+    hasTiles: Array.isArray(src?.tiles) && src.tiles.length > 0,
     obsolete,
   };
 });
-notes.push(`A5 昼夜明暗: layer=${term.hasLayer} type=${term.layerType} `
-  + `tiles=${term.tiles[0] || '-'} maxzoom=${term.maxzoom} resampling=${term.resampling}`);
+notes.push(`A5 昼夜明暗: layer=${term.hasLayer} type=${term.layerType} src=${term.srcType} `
+  + `coords=${term.coordinates} tiles=${term.hasTiles}`);
 if (!term.hasLayer) fails.push('A5 缺少 night-shading 图层');
-if (term.layerType !== 'raster') fails.push(`A5 night-shading 类型应为 raster，实得 ${term.layerType}`);
-if (!term.tiles.some((u) => String(u).startsWith('afterglow-night://'))) {
-  fails.push(`A5 昼夜瓦片未使用 afterglow-night:// 协议：${term.tiles[0] || '空'}`);
-}
-if (term.maxzoom !== 5) fails.push(`A5 昼夜明暗 maxzoom 应为 5，实得 ${term.maxzoom}`);
-if (term.resampling !== 'linear') fails.push(`A5 昼夜明暗 raster-resampling 应为 linear，实得 ${term.resampling}`);
+if (term.layerType !== 'raster') fails.push(`A5 night-shading 图层类型应为 raster，实得 ${term.layerType}`);
+if (term.srcType !== 'canvas') fails.push(`A5 夜半球源类型应为 canvas，实得 ${term.srcType}`);
+if (term.coordinates !== 4) fails.push(`A5 夜半球全球经纬度角点应为 4 个，实得 ${term.coordinates}`);
+if (term.hasTiles) fails.push('A5 不应再使用旧夜半球瓦片协议');
 if (term.obsolete.length) fails.push(`A5 仍残留废弃图层/数据源：${term.obsolete.join(', ')}`);
 
 // 飞到广州塔 z=11 看 2D 平面
@@ -101,7 +99,9 @@ if (Math.abs(z1.center.lat - 23.1065) > 0.01) {
 if (z1.starVisible) fails.push('A7 2D 模式不该显示星空');
 await page.screenshot({ path: path.join(OUT, 'a2-flat-z11.png') });
 
-// 拉远回 3D，星空应出现
+// 拉远回 3D，切深色确认星空出现（浅色主题隐藏星空是预期行为）
+await page.click('#theme-seg .segmented-btn[data-mode="dark"]');
+await page.waitForTimeout(700);
 await page.evaluate(() => window.__afterglow.mapCtrl.flyTo(20, 110, 2, 0));
 await page.waitForTimeout(3000);
 const z2 = await page.evaluate(() => ({
@@ -134,7 +134,7 @@ const snapshotMap = () => page.evaluate(() => {
     nightLayer: has('night-shading'),
     pinFeatures: count('pin-src'),
     rayFeatures: count('ray-src'),
-    nightTileCount: (nightSrc?.tiles || []).length,
+    nightSourceType: nightSrc?.type || '',
     baseStyle: window.__afterglow.mapCtrl.getBaseStyle(),
     layerCount: m.getStyle().layers.length,
   };
@@ -152,7 +152,7 @@ notes.push(`A3 切主题 3 次: 标点图层=${before.pinLayer}→${after.pinLay
 notes.push(`   要素数 pin=${before.pinFeatures}→${after.pinFeatures} ray=${before.rayFeatures}→${after.rayFeatures} `
   + `底图风格=${before.baseStyle}→${after.baseStyle} 图层数=${before.layerCount}→${after.layerCount}`);
 if (!after.pinLayer || !after.rayLayer || !after.nightLayer) fails.push('A3 切主题后覆盖物图层丢失');
-if (after.nightTileCount < 1) fails.push('A3 切主题后昼夜明暗瓦片源丢失');
+if (after.nightSourceType !== 'canvas') fails.push(`A3 切主题后昼夜明暗源丢失：${after.nightSourceType || '无'}`);
 if (after.pinFeatures !== before.pinFeatures || after.rayFeatures !== before.rayFeatures) {
   fails.push('A3 切主题后覆盖物要素数量变化');
 }
@@ -177,7 +177,7 @@ const post = await page.evaluate(() => ({
 }));
 notes.push(`A9 折叠: 面板宽 ${pre.panelW}→${post.panelW}  collapsed=${post.collapsed} `
   + `localStorage=${post.saved} aria-expanded=${post.ariaExpanded}`);
-if (post.panelW !== 56) fails.push(`A9 折叠后面板宽 ${post.panelW}，应为 56`);
+if (post.panelW !== 52) fails.push(`A9 折叠后面板宽 ${post.panelW}，应为 52`);
 if (post.saved !== '1') fails.push('A9 折叠状态没存 localStorage');
 await page.screenshot({ path: path.join(OUT, 'a9-collapsed.png') });
 await page.click('#btn-collapse');

@@ -10,7 +10,7 @@
  * 更新版本号：与 index.html 的 ?v= 静态资源版本保持一致。
  */
 
-const VERSION = '202612162359';
+const VERSION = '202612170122';
 const SHELL_CACHE = `afterglow-shell-${VERSION}`;
 const RUNTIME_CACHE = `afterglow-runtime-${VERSION}`;
 const TILE_CACHE = `afterglow-tiles-${VERSION}`;
@@ -26,6 +26,7 @@ const SHELL_ASSETS = [
   './css/components.css',
   './css/motion.css',
   './css/upgrade.css',
+  './css/redesign.css',
   './js/main.js',
   './js/core/astro.js',
   './js/core/optics.js',
@@ -34,6 +35,8 @@ const SHELL_ASSETS = [
   './js/core/slotcalc.js',
   './js/map/controller.js',
   './js/map/starfield.js',
+  './js/map/meteor.js',
+  './js/map/night-overlay.js',
   './js/services/compute-client.js',
   './js/services/geocoding.js',
   './js/services/satellite.js',

@@ -13,19 +13,20 @@
  * 若随后定位成功再无缝切换到「我的位置」。
  */
 
-import { solarPosition } from './core/astro.js?v=202612162359';
-import { createMapController } from './map/controller.js?v=202612162359';
-import { createStarfield } from './map/starfield.js?v=202612162359';
-import { computeSlotsAsync } from './services/compute-client.js?v=202612162359';
-import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612162359';
-import { createSatelliteLayer } from './services/satellite.js?v=202612162359';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612162359';
-import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612162359';
-import { createTheme } from './state/theme.js?v=202612162359';
-import { createSettings } from './state/settings.js?v=202612162359';
-import { createFavorites } from './state/favorites.js?v=202612162359';
-import { createRenderer } from './ui/renderer.js?v=202612162359';
-import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612162359';
+import { solarPosition } from './core/astro.js?v=202612170122';
+import { createMapController } from './map/controller.js?v=202612170122';
+import { createStarfield } from './map/starfield.js?v=202612170122';
+import { createMeteors } from './map/meteor.js?v=202612170122';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612170122';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612170122';
+import { createSatelliteLayer } from './services/satellite.js?v=202612170122';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612170122';
+import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612170122';
+import { createTheme } from './state/theme.js?v=202612170122';
+import { createSettings } from './state/settings.js?v=202612170122';
+import { createFavorites } from './state/favorites.js?v=202612170122';
+import { createRenderer } from './ui/renderer.js?v=202612170122';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612170122';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -40,6 +41,8 @@ function main() {
   const root = document.documentElement;
   let mapCtrl = null;
   let starfield = null;
+  let meteor = null;
+  let ui = null;
 
   // ---------------------------------------------------------------- 设置与收藏
   const settings = createSettings();
@@ -51,6 +54,13 @@ function main() {
     onSurfaceChange: (surface) => {
       if (mapCtrl) mapCtrl.setSurface(surface);
       if (starfield?.redraw) starfield.redraw();
+      if (meteor) meteor.setSurface(surface);
+      if (mapCtrl) syncStarfield();
+      if (ui) ui.syncThemeSeg?.(theme.getSkyMode?.() ?? surface);
+      try {
+        document.querySelector('meta[name="theme-color"]')
+          ?.setAttribute('content', surface === 'dark' ? '#0D1422' : '#EBF2F9');
+      } catch { /* 忽略 */ }
     },
     // 主题切换后地图、星空与剖面图都要重绘（它们按 CSS 变量取色）
     onRedraw: () => {
@@ -82,7 +92,7 @@ function main() {
   // ---------------------------------------------------------------- 渲染器
   let lastSite = null;
 
-  const ui = createRenderer({
+  ui = createRenderer({
     onSlotPick: (key) => selectSlot(key),
     onRetry: () => {
       if (lastSite) loadSite(lastSite);
@@ -92,16 +102,13 @@ function main() {
       // 旧版点在已选中档位上会反转（浅色下点「浅色」→ 变深色），
       // 而滑块已经先移到被点的按钮上，导致控件显示"浅色已选"实际是深色
       // ——这正是真机反馈"选了浅色却是深色"的直接原因。
-      theme.switchWithTransition(btn, mode).then(() => {
-        settings.set('skyMode', mode);
-        ui.syncThemeSeg(theme.getMode());
-        // 滑块以 aria-pressed 为准再对齐一次
+      theme.switchWithTransition(btn, mode).then((selected) => {
+        settings.set('skyMode', selected || mode);
+        ui.syncThemeSeg(selected || mode);
         const active = document.querySelector('#theme-seg .segmented-btn[aria-pressed="true"]');
         if (active) ui.moveThemePill?.(active);
-        // 切换完成后再同步一次地图底图（幂等：图层已是目标状态时不做任何更新）。
-        // 旧版在 260ms 后再补一次，是为对冲 isStyleLoaded 排队造成的漂移；
-        // 现在 setSurface 不再等瓦片加载，不需要延时补刀。
         mapCtrl.setSurface(theme.getSurface());
+        meteor?.setSurface(theme.getSurface());
       });
     },
     onLocate: () => locate(),
@@ -111,6 +118,7 @@ function main() {
       // 拖动时间轴：地球晨昏线跟到该时刻，太阳射线跟方位角走，
       // 天色渐变（毛玻璃强调色 / 柔光）跟该帧太阳高度角走
       if (mapCtrl && Number.isFinite(ms)) {
+        timeMode = 'scrub';
         mapCtrl.setTime(new Date(ms));
         if (vm && Number.isFinite(azimuthDeg)) {
           mapCtrl.setRay(vm.latitude, vm.longitude, azimuthDeg);
@@ -158,7 +166,21 @@ function main() {
     },
     onCopyLink: () => buildShareUrl(),
   });
-  ui.renderThemeSeg(theme.getMode());
+  ui.renderThemeSeg(theme.getSkyMode?.() ?? settings.get('skyMode') ?? 'sky');
+
+  // 气候条收进面板信息流，不再悬浮压在地图上。
+  const climateEl = document.getElementById('climate');
+  const climateSlot = document.getElementById('panel-climate-slot');
+  if (climateEl && climateSlot) climateSlot.appendChild(climateEl);
+
+  // 移动端抽屉切换档位时，地球中心跟着剩余可视区平滑上移/回落。
+  document.addEventListener('afterglow:drawer', (e) => {
+    if (window.innerWidth > 768) return;
+    const shown = Number(e.detail?.shown);
+    if (!Number.isFinite(shown)) return;
+    const bottom = Math.max(0, Math.min(shown, Math.round(window.innerHeight * 0.48)));
+    mapCtrl.setInset(0, { bottom, animate: true });
+  });
 
   // ---------------------------------------------------------------- 卫星图层
   // ---- 星空（3D 显示、2D 隐藏；跟着相机视角走）
@@ -179,11 +201,19 @@ function main() {
     },
   });
 
-  /** 3D 模式（zoom < 10）显示星空，2D 平面隐藏。 */
+  meteor = createMeteors(document.getElementById('meteor-layer'), {
+    enabled: settings.get('meteors') !== false,
+  });
+
+  /** 3D 模式（zoom < 10）显示星空与流星，2D 平面隐藏。 */
   function syncStarfield() {
     const is3D = mapCtrl.zoom() < 10;
-    starfield.setVisible(is3D);
-    if (is3D) starfield.update();
+    const dark = theme.getSurface() === 'dark';
+    const space = is3D && dark;
+    starfield.setVisible(space);
+    if (space) starfield.update();
+    meteor?.setSurface(theme.getSurface());
+    meteor?.setVisible(space);
   }
   for (const ev of ['move', 'zoom', 'rotate', 'pitch', 'resize', 'load', 'style.load']) {
     mapCtrl.map.on(ev, syncStarfield);
@@ -250,6 +280,13 @@ function main() {
   let currentCtrl = null;
   /** 时间轴拖动选中的帧太阳高度角（null = 未拖动，用时段事件时刻）。 */
   let scrubElev = null;
+  /**
+   * 地球/天色跟随谁：
+   * - 'now'  首屏默认跟随所选地点此刻（午夜打开就是黑夜，早晨打开就是朝霞色调）
+   * - 'slot' 用户点了今朝/今晚/明朝/明晚，地球跟到该时段事件时刻
+   * - 'scrub' 用户拖动时间轴/播放
+   */
+  let timeMode = 'now';
 
   /**
    * 刷新色调。
@@ -285,11 +322,13 @@ function main() {
     if (!vm) return;
     slotKey = key;
     scrubElev = null;
+    timeMode = 'slot';
     ui.render(vm, slotKey);
-    refreshSky();
+    refreshSky(true);
     syncUrl();
     const slot = vm.slots.find((s) => s.key === key);
     if (slot && !slot.empty) {
+      if (slot.when instanceof Date) mapCtrl.setTime(slot.when);
       mapCtrl.setRay(vm.latitude, vm.longitude, slot.azimuthDeg);
     } else {
       mapCtrl.clearRay();
@@ -336,6 +375,14 @@ function main() {
       mapCtrl.setQuality(s.quality);
       starfield.setQuality?.(s.quality);
     }
+    if ('showLabels' in patch || 'showBoundaries' in patch || 'showCelestial' in patch) {
+      mapCtrl.setLayerPrefs({
+        labels: s.showLabels,
+        boundaries: s.showBoundaries,
+        celestial: s.showCelestial,
+      });
+    }
+    if ('meteors' in patch) meteor?.setEnabled(s.meteors !== false);
     if ('timeFormat' in patch && vm) ui.render(vm, slotKey);
     ui.refreshSettings();
   }
@@ -380,15 +427,31 @@ function main() {
         now,
       });
       if (my !== token) return;
+      if (!built.name || built.name === '分享机位') {
+        try {
+          const rev = await reverseGeocode(lat, lon, { signal });
+          if (rev?.name) built.name = rev.name;
+        } catch { /* 保留坐标名 */ }
+        if (my !== token) return;
+      }
 
       vm = built;
       slotKey = pickDefaultSlot(vm, now);
       // URL 带了 slot 参数则优先
       const urlSlot = new URLSearchParams(window.location.search).get('slot');
-      if (urlSlot && vm.slots.some((s) => s.key === urlSlot && !s.empty)) slotKey = urlSlot;
-      ui.render(vm, slotKey);
-      refreshSky();
-      syncUrl();
+      const forcedSlot = urlSlot && vm.slots.some((s) => s.key === urlSlot && !s.empty) ? urlSlot : null;
+      if (forcedSlot) {
+        selectSlot(forcedSlot);
+      } else {
+        timeMode = 'now';
+        ui.render(vm, slotKey);
+        mapCtrl.setTime(now);
+        refreshSky(false);
+        syncUrl();
+      }
+      try {
+        document.title = `${vm.name} · 朝霞晚霞预报 | Afterglow`;
+      } catch { /* 忽略 */ }
       favorites.updateScores(vm);
       ui.refreshFavorites();
 
@@ -417,7 +480,8 @@ function main() {
           });
           vm = rebuilt;
           ui.render(vm, slotKey);
-          refreshSky();
+          refreshSky(timeMode !== 'now');
+          if (timeMode === 'now') mapCtrl.setTime(new Date());
         }).catch(() => {});
       }
 
@@ -586,7 +650,8 @@ function main() {
       const inset = mapCtrl.panelInset();
       document.documentElement.style.setProperty('--panel-inset', `${inset}px`);
       mapCtrl.invalidate();
-      mapCtrl.setPadding({ right: inset });
+      // easeTo({padding}) 用 420ms 缓动把地球平滑挪到剩余视野正中心，避免硬跳
+      mapCtrl.setInset(inset, { animate: true });
       syncStarfield();
     });
   }
@@ -669,7 +734,7 @@ function main() {
     if (!('serviceWorker' in navigator)) return;
     if (!/^https?:$/.test(location.protocol)) return;
     if (!['localhost', '127.0.0.1'].includes(location.hostname) && location.protocol !== 'https:') return;
-    navigator.serviceWorker.register('./sw.js?v=202612162359').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=202612170122').catch(() => {});
   };
   if (document.readyState === 'complete') registerServiceWorker();
   else window.addEventListener('load', registerServiceWorker, { once: true });
@@ -678,6 +743,11 @@ function main() {
   // 应用持久化设置：底图风格 / 画质档位
   mapCtrl.setBaseStyle(settings.get('baseStyle'));
   mapCtrl.setQuality(settings.get('quality'));
+  mapCtrl.setLayerPrefs({
+    labels: settings.get('showLabels'),
+    boundaries: settings.get('showBoundaries'),
+    celestial: settings.get('showCelestial'),
+  });
   starfield.setQuality?.(settings.get('quality'));
   theme.refresh();
   // 每 60 秒检查一次所选地点的太阳高度角，跨档才更新色调。
@@ -685,6 +755,10 @@ function main() {
   // 否则用户切到"今晚晚霞"会被轮询立刻打回当下的白天色调。
   theme.startPolling(() => {
     if (!vm) return null;
+    if (timeMode === 'now' && !Number.isFinite(scrubElev)) {
+      const pNow = solarPosition(new Date(), vm.latitude, vm.longitude);
+      return pNow ? { elevation: pNow.elevation, azimuth: pNow.azimuth } : null;
+    }
     if (Number.isFinite(scrubElev)) {
       const slot = vm.slots.find((s) => s.key === slotKey);
       return { elevation: scrubElev, azimuth: slot?.azimuthDeg };
@@ -711,6 +785,21 @@ function main() {
     }
     return '分享机位';
   }
+
+  // 首屏先用兜底地点此刻的太阳高度角把天色定下来，避免夜里先闪一下白底再转深色。
+  try {
+    const gLat = Number(new URLSearchParams(window.location.search).get('lat'));
+    const gLon = Number(new URLSearchParams(window.location.search).get('lon'));
+    const guess = (Number.isFinite(gLat) && Number.isFinite(gLon))
+      ? { lat: gLat, lon: gLon }
+      : (settings.get('homeCity') || settings.get('lastCity') || DEFAULT_CITY);
+    const p0 = solarPosition(new Date(), guess.lat, guess.lon);
+    if (p0 && Number.isFinite(p0.elevation)) {
+      theme.setSun(p0.elevation, p0.azimuth, true);
+      mapCtrl.setTime(new Date());
+      mapCtrl.setSurface(theme.getSurface());
+    }
+  } catch { /* 忽略，等真实数据回来后校正 */ }
 
   // 直达参数：?lat=&lon=&slot= 优先，其次默认常驻城市，最后才走定位
   const bootParams = new URLSearchParams(window.location.search);
@@ -749,6 +838,7 @@ function main() {
     theme,
     mapCtrl,
     starfield,
+    meteor,
     models: MODELS,
     satellite,
     locate,

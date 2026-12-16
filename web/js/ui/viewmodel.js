@@ -6,8 +6,8 @@
  * 正常由 workers/compute.worker.js 执行；这里保留同步构建作为回退与测试入口。
  */
 
-import { computeSlotView, tzLabel } from '../core/slotcalc.js?v=202612162359';
-import { SLOTS } from '../services/slots.js?v=202612162359';
+import { computeSlotView, tzLabel } from '../core/slotcalc.js?v=202612170122';
+import { SLOTS } from '../services/slots.js?v=202612170122';
 
 /**
  * 组装完整 ViewModel（同步回退路径）。
@@ -74,7 +74,13 @@ export function assembleViewModel({
     tzLabel: tzLabel(utcOffsetHours),
     elevationM,
     climate,
-    slots,
+    // Worker 经 postMessage 返回后 Date 会被结构化克隆/序列化成字符串；
+    // 这里统一还原成 Date，供地球昼夜、时间轴与分享链接按真实时刻取值。
+    slots: (slots || []).map((s) => {
+      if (!s || s.empty || !s.when) return s;
+      const when = s.when instanceof Date ? s.when : new Date(s.when);
+      return Number.isNaN(when.getTime()) ? s : { ...s, when };
+    }),
     warnings: warnings || [],
     generatedAt: now,
     fromCache: (slotResults || []).some((r) => r.site?.fromCache),

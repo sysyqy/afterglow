@@ -4,8 +4,8 @@
  * 四个时段共用同一份数据包，只按各自的时刻与方位角取值。
  */
 
-import { solarEvents, solarPosition } from '../core/astro.js?v=202612162359';
-import { deriveSite, fetchSiteBundle } from './weather.js?v=202612162359';
+import { solarEvents, solarPosition } from '../core/astro.js?v=202612170122';
+import { deriveSite, fetchSiteBundle } from './weather.js?v=202612170122';
 
 export const SLOTS = [
   { key: 'todaySunrise', kind: 'sunrise', dayOffset: 0, label: '今早朝霞' },
@@ -61,7 +61,9 @@ export function computeSlotTimes(lat, lon, tz, now) {
       ...def,
       empty: false,
       when,
-      isPast: when.getTime() <= now.getTime(),
+      // 事件发生后 80 分钟内仍算"当前/刚过"：日落 17:45 之后 18:30 打开页面
+      // 不应把用户立刻踢到明朝早上，晚霞余晖还在天上。
+      isPast: when.getTime() + 80 * 60000 <= now.getTime(),
       solar: ev,
     });
   }

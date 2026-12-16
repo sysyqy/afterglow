@@ -24,6 +24,10 @@ export const DEFAULT_SETTINGS = {
   baseStyle: 'satellite',
   skyMode: 'sky',
   quality: 'balanced',
+  showLabels: true,
+  showBoundaries: true,
+  showCelestial: true,
+  meteors: true,
 };
 
 export const BASE_STYLES = {
@@ -66,6 +70,10 @@ function sanitize(raw) {
   if (raw.baseStyle in BASE_STYLES) out.baseStyle = raw.baseStyle;
   if (raw.skyMode in SKY_MODES) out.skyMode = raw.skyMode;
   if (raw.quality in QUALITY_LABELS) out.quality = raw.quality;
+  out.showLabels = raw.showLabels !== false;
+  out.showBoundaries = raw.showBoundaries !== false;
+  out.showCelestial = raw.showCelestial !== false;
+  out.meteors = raw.meteors !== false;
   return out;
 }
 

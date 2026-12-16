@@ -11,9 +11,10 @@
  * 坐标顺序：MapLibre 一律 `[lon, lat]`。对外接口传 `(lat, lon)`，在入口处转换。
  */
 
-import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612162359';
-import { compass16, compassZh } from '../core/compass.js?v=202612162359';
-import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612162359';
+import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612170122';
+import { compass16, compassZh } from '../core/compass.js?v=202612170122';
+import { renderNightOverlay, NIGHT_OVERLAY_W, NIGHT_OVERLAY_H } from './night-overlay.js?v=202612170122';
+import { moonPosition } from './starfield.js?v=202612170122';
 
 export { compass16, compassZh };
 
@@ -34,6 +35,8 @@ const LAYER = {
   boundaryProvince: 'boundary-province',
   ray: 'sun-ray',
   rayLabel: 'sun-ray-label',
+  celestialSun: 'celestial-sun',
+  celestialMoon: 'celestial-moon',
 };
 
 const SRC = {
@@ -44,13 +47,9 @@ const SRC = {
   rayLabel: 'ray-label-src',
   pin: 'pin-src',
   pinLabel: 'pin-label-src',
+  celestialSun: 'celestial-sun-src',
+  celestialMoon: 'celestial-moon-src',
 };
-
-/** 昼夜明暗瓦片的最大级别：更近的缩放直接拉伸，无需重算。 */
-const NIGHT_MAX_ZOOM = 5;
-
-/** 昼夜明暗瓦片刷新间隔（毫秒）。 */
-const NIGHT_REFRESH_MS = 15 * 60 * 1000;
 
 /** 方位虚线与标签在这个缩放级别以上才显示。 */
 export const RAY_MIN_ZOOM = 9;
@@ -109,6 +108,29 @@ export function subsolarPoint(date) {
   // 旧版写反成 gmst − rightAscension，东西半球镜像倒转（2026-06-21T04:00Z 算出 −120° 而非 +120°）。
   const lon = ((rightAscension - gmst) % 360 + 540) % 360 - 180;
   return { declinationDeg: declination / rad, lonDeg: lon };
+}
+
+/** 格林尼治平恒星时（度）。 */
+function gmstDeg(date) {
+  const jd = date.getTime() / 86400e3 + 2440587.5;
+  return ((280.46112957 + 360.98564736629 * (jd - 2451545.0)) % 360 + 360) % 360;
+}
+
+/**
+ * 月球直射点（地心视角）：纬度 = 月球赤纬，经度 = 月球赤经 − 格林尼治恒星时。
+ * 用来在地球上标出真实月下点，和星空里的月球共用同一套天文算法。
+ */
+export function sublunarPoint(date) {
+  const geo = moonPosition(date, 0, 0);
+  const lon = ((geo.ra - gmstDeg(date)) % 360 + 540) % 360 - 180;
+  return {
+    latDeg: geo.dec,
+    lonDeg: lon,
+    distanceKm: geo.distanceKm,
+    phaseName: geo.phaseName,
+    illumination: geo.illumination,
+    waxing: geo.waxing,
+  };
 }
 
 /** 内置中文对照表：OpenFreeMap 缺 name:zh 的常见地名补译。 */
@@ -177,31 +199,20 @@ function zhFallbackFor(nameEn) {
 export function createMapController({ containerId, onPick, onUserInput }) {
   let subsolar = { ...subsolarPoint(new Date()), lonRad: 0 };
   subsolar.lonRad = subsolar.lonDeg * Math.PI / 180;
-  let nightToken = Date.now();
 
-  const nightProtocol = 'afterglow-night';
-  maplibregl.addProtocol(nightProtocol, async (params) => {
-    // afterglow-night://v<token>/{z}/{x}/{y}
-    // split 结果：['afterglow-night:', '', 'v<token>', '<z>', '<x>', '<y>']
-    // 旧版只跳两段，把 v<token> 当成了 z，Number() 得 NaN → 整层透明。
-    const parts = params.url.split('/');
-    const [, , , zs, xs, ys] = parts;
-    const z = Number(zs);
-    const x = Number(xs);
-    const y = Number(ys);
-    if (!Number.isFinite(z) || !Number.isFinite(x) || !Number.isFinite(y)) {
-      throw new Error(`Invalid night tile URL: ${params.url}`);
-    }
-    // 64×64 像素由 Worker 预渲染，MapLibre 用纹理线性插值放大到瓦片尺寸，
-    // 主线程不做逐像素三角函数循环。
-    const bitmap = await renderNightTile(subsolar, z, x, y);
-    return { data: bitmap };
-  });
+  // 单张全球连续夜半球纹理：替代旧版 afterglow-night 64×64 瓦片协议。
+  const nightCanvas = document.createElement('canvas');
+  nightCanvas.width = NIGHT_OVERLAY_W;
+  nightCanvas.height = NIGHT_OVERLAY_H;
+  renderNightOverlay(nightCanvas, subsolar);
+  let nightPauseTimer = 0;
+  let surfaceMode = document.documentElement.getAttribute('data-surface') === 'dark' ? 'dark' : 'light';
+  const layerPrefs = { labels: true, boundaries: true, celestial: true };
 
   // ---- 底图风格（设置中心切换）：卫星写实 / 暗夜极简 / 地形
   const BASE_STYLES = {
     satellite: {
-      tiles: IMAGERY_TILES, attribution: ATTRIBUTION, tileSize: 256, maxzoom: 18,
+      tiles: IMAGERY_TILES, attribution: ATTRIBUTION, tileSize: 256, maxzoom: 19,
       paint: {
         'raster-saturation': -0.14, 'raster-contrast': 0.04,
         'raster-brightness-min': 0.02, 'raster-brightness-max': 0.94,
@@ -252,21 +263,28 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     transition: { duration: 0, delay: 0 },
     sources: {
       [SRC.imagery]: {
-        type: 'raster', tiles: [IMAGERY_TILES], tileSize: 256, maxzoom: 18, attribution: ATTRIBUTION,
+        type: 'raster', tiles: [IMAGERY_TILES], tileSize: 256, maxzoom: 19, attribution: ATTRIBUTION,
       },
       [SRC.night]: {
-        type: 'raster',
-        tiles: [`${nightProtocol}://v${nightToken}/{z}/{x}/{y}`],
-        tileSize: 256,
-        maxzoom: NIGHT_MAX_ZOOM,
+        type: 'canvas',
+        canvas: nightCanvas,
+        animate: false,
+        coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]],
       },
       [SRC.vector]: { type: 'vector', url: VECTOR_TILES },
       [SRC.ray]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       [SRC.rayLabel]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       [SRC.pin]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       [SRC.pinLabel]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      [SRC.celestialSun]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      [SRC.celestialMoon]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     layers: [
+      {
+        id: 'sky-background',
+        type: 'background',
+        paint: { 'background-color': '#e6edf6' },
+      },
       {
         id: LAYER.imagery,
         type: 'raster',
@@ -287,8 +305,8 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         source: SRC.night,
         paint: {
           'raster-fade-duration': 0,
-          // 64×64 低分辨率瓦片由 GPU 线性滤波平滑插值成连续晨昏线
           'raster-resampling': 'linear',
+          'raster-opacity': 1,
         },
       },
       // 机位圆点压在国界与地名标注下面：选中圆点不再遮挡地名文字
@@ -355,6 +373,50 @@ export function createMapController({ containerId, onPick, onUserInput }) {
           'text-halo-width': 1.6,
         },
       },
+      {
+        id: LAYER.celestialSun,
+        type: 'symbol',
+        source: SRC.celestialSun,
+        maxzoom: 7,
+        layout: {
+          'icon-image': 'sun-orb',
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 0, 0.46, 3, 0.36, 6, 0.28],
+          'icon-allow-overlap': true,
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 11,
+          'text-offset': [0, 1.5],
+          'text-anchor': 'top',
+          'text-allow-overlap': false,
+        },
+        paint: {
+          'text-color': '#FFE2A8',
+          'text-halo-color': 'rgba(24,14,4,0.85)',
+          'text-halo-width': 1.5,
+        },
+      },
+      {
+        id: LAYER.celestialMoon,
+        type: 'symbol',
+        source: SRC.celestialMoon,
+        maxzoom: 7,
+        layout: {
+          'icon-image': 'moon-orb',
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 0, 0.34, 3, 0.27, 6, 0.22],
+          'icon-allow-overlap': true,
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 11,
+          'text-offset': [0, 1.3],
+          'text-anchor': 'top',
+          'text-allow-overlap': false,
+        },
+        paint: {
+          'text-color': '#DCE8FF',
+          'text-halo-color': 'rgba(8,14,30,0.85)',
+          'text-halo-width': 1.5,
+        },
+      },
     ],
   };
 
@@ -363,8 +425,11 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     style,
     center: [105, 20],
     zoom: 1.6,
-    minZoom: 0.5,
-    maxZoom: 18,
+    minZoom: 0.45,
+    maxZoom: 19,
+    maxTileCacheSize: 384,
+    refreshExpiredTiles: false,
+    fadeDuration: 0,
     // 锁定俯仰/旋转：限制最大俯仰角、关闭拖拽旋转与触摸倾斜，北向稳定不晕
     maxPitch: MAX_PITCH,
     minPitch: 0,
@@ -378,24 +443,93 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     // 会与缩放控件叠在一起；下面手动挂到 bottom-left。
     attributionControl: false,
   });
+  // 只保留左下角信息按钮（compact 版权条），去掉右上角 +/- 缩放按钮：
+  // 滚轮、双指和键盘已经能缩放，少一组浮层后地球左侧更干净。
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
-  // 移动端版权条默认收起成小 i 图标：展开成整行会压住缩放控件与地图。
-  // （MapLibre 自带的 compact 判断依赖容器初始宽度，这里手动兜一次。）
-  const collapseAttribOnMobile = () => {
-    const el = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
-    if (!el) return;
-    if (window.innerWidth <= 768) {
-      el.classList.remove('maplibregl-compact-show');
-      el.removeAttribute('open');
-    }
+  const skySpecFor = (surf) => (surf === 'dark' ? {
+    'sky-color': 'rgba(6, 11, 24, 0)',
+    'horizon-color': 'rgba(92, 154, 255, 0.26)',
+    'fog-color': 'rgba(40, 78, 160, 0.05)',
+    'sky-horizon-blend': 0.04,
+    'horizon-fog-blend': 0.07,
+    'fog-ground-blend': 0.04,
+    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.16, 4, 0.08, 7, 0.02, 9, 0],
+  } : {
+    'sky-color': 'rgba(6, 11, 24, 0)',
+    'horizon-color': 'rgba(126, 178, 245, 0.20)',
+    'fog-color': 'rgba(110, 150, 210, 0.04)',
+    'sky-horizon-blend': 0.04,
+    'horizon-fog-blend': 0.06,
+    'fog-ground-blend': 0.04,
+    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.13, 4, 0.06, 7, 0.015, 9, 0],
+  });
+
+  const refreshNightTexture = () => {
+    const src = map.getSource(SRC.night);
+    if (!src) return;
+    try {
+      if (typeof src.play === 'function') {
+        src.play();
+        map.triggerRepaint();
+        if (nightPauseTimer) clearTimeout(nightPauseTimer);
+        nightPauseTimer = setTimeout(() => {
+          try { if (typeof src.pause === 'function') src.pause(); } catch { /* 忽略 */ }
+        }, 80);
+      }
+    } catch { /* 纹理刷新失败不影响地图交互 */ }
   };
-  // style.load 可能早于控件 DOM 插入，idle 再兜一次
-  map.once('style.load', collapseAttribOnMobile);
-  map.once('idle', collapseAttribOnMobile);
-  if (map.isStyleLoaded()) collapseAttribOnMobile();
-  window.addEventListener('resize', collapseAttribOnMobile);
+
+  const addCelestialImages = () => {
+    try {
+      if (!map.hasImage('sun-orb')) map.addImage('sun-orb', makeOrbImage('sun'));
+      if (!map.hasImage('moon-orb')) map.addImage('moon-orb', makeOrbImage('moon'));
+    } catch { /* 重复添加时忽略 */ }
+  };
+
+  const updateCelestial = (date) => {
+    const sun = subsolarPoint(date);
+    const moon = sublunarPoint(date);
+    const moonPct = Math.round((moon.illumination || 0) * 100);
+    setData(SRC.celestialSun, [{
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [sun.lonDeg, sun.declinationDeg] },
+      properties: { label: `☀ 太阳直射点 ${sun.declinationDeg >= 0 ? 'N' : 'S'}${Math.abs(sun.declinationDeg).toFixed(1)}°` },
+    }]);
+    setData(SRC.celestialMoon, [{
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [moon.lonDeg, moon.latDeg] },
+      properties: {
+        label: `☾ ${moon.phaseName || '月球'} ${moonPct}% · ${moon.latDeg >= 0 ? 'N' : 'S'}${Math.abs(moon.latDeg).toFixed(1)}°`,
+      },
+    }]);
+  };
+
+  const applySky = () => {
+    try {
+      map.setSky(skySpecFor(surfaceMode));
+    } catch { /* 旧内核无 setSky 时保留默认大气 */ }
+    try {
+      if (map.getLayer('sky-background')) {
+        map.setPaintProperty('sky-background', 'background-color',
+          surfaceMode === 'dark' ? '#08111f' : '#e6edf6');
+      }
+    } catch { /* 忽略 */ }
+  };
+
+  const applyLayerPrefs = () => {
+    try {
+      for (const id of PLACE_LABEL_LAYER_IDS) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs.labels ? 'visible' : 'none');
+      }
+      for (const id of [LAYER.boundaryCountry, LAYER.boundaryProvince]) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs.boundaries ? 'visible' : 'none');
+      }
+      for (const id of [LAYER.celestialSun, LAYER.celestialMoon]) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs.celestial ? 'visible' : 'none');
+      }
+    } catch { /* 样式尚未就绪 */ }
+  };
 
   const applyProjectionAndSky = () => {
     try {
@@ -403,44 +537,29 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     } catch (err) {
       console.warn('[map] 球面投影不可用：', err.message || err);
     }
-    // 大气层：MapLibre 的 globe atmosphere shader 负责地球边缘的瑞利散射。
-    // sky-color 必须全透明：地球外围就是 #starfield 画的天球，任何不透明底色都会
-    // 变成一圈黑框（实测旧版 #0B1220 会把星空遮成「黑洞外圈」）。
-    // horizon-color 只留一层极窄的蔚蓝/晨昏散射薄环，fog 压到近乎不可见，
-    // 星空从薄环外侧自然透出；随缩放收窄，进入 2D 前完全消失。
-    const skySpec = {
-      'sky-color': 'rgba(6, 11, 24, 0)',
-      'horizon-color': 'rgba(116, 174, 244, 0.62)',
-      'fog-color': 'rgba(58, 104, 184, 0.14)',
-      'sky-horizon-blend': 0.10,
-      'horizon-fog-blend': 0.16,
-      'fog-ground-blend': 0.08,
-      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.5, 4, 0.30, 7, 0.10, 9, 0],
-    };
-    let applied = false;
-    try {
-      map.setSky(skySpec);
-      applied = true;
-    } catch (err) {
-      console.warn('[map] setSky 不可用：', err.message || err);
-    }
-    // 底图：按当前风格套用瓦片与调色（默认卫星写实）
+    applySky();
     applyBaseStyle(baseStyle);
-    return applied;
+    addCelestialImages();
+    applyLayerPrefs();
+    updateCelestial(new Date());
+    refreshNightTexture();
   };
   map.on('style.load', applyProjectionAndSky);
+  map.once('idle', () => { addCelestialImages(); refreshNightTexture(); });
 
-  /** 用指定时刻的太阳直射点刷新昼夜明暗层（时间轴拖动 / 播放时调用）。 */
+  /** 用指定时刻的太阳直射点刷新连续夜半球纹理 + 日/月直射点标记。 */
   const setSubsolarTime = (date) => {
-    subsolar = { ...subsolarPoint(date || new Date()), lonRad: 0 };
-    subsolar.lonRad = subsolar.lonDeg * Math.PI / 180;
-    nightToken = Date.now();
-    const src = map.getSource(SRC.night);
-    if (src) src.setTiles([`${nightProtocol}://v${nightToken}/{z}/{x}/{y}`]);
+    const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+    const next = subsolarPoint(d);
+    const dLon = Math.abs(((next.lonDeg - subsolar.lonDeg + 540) % 360) - 180);
+    const changed = Math.abs(next.declinationDeg - subsolar.declinationDeg) > 0.002 || dLon > 0.002;
+    if (changed) {
+      subsolar = { ...next, lonRad: next.lonDeg * Math.PI / 180 };
+      renderNightOverlay(nightCanvas, subsolar);
+      refreshNightTexture();
+    }
+    updateCelestial(d);
   };
-
-  // 昼夜明暗定时刷新
-  const nightTimer = setInterval(() => setSubsolarTime(new Date()), NIGHT_REFRESH_MS);
 
   // 用户主动操作地图：开局定位期间据此判断要不要继续自动飞镜
   for (const ev of ['dragstart', 'wheel', 'touchstart']) {
@@ -450,13 +569,14 @@ export function createMapController({ containerId, onPick, onUserInput }) {
   const panelInset = () => {
     const el = document.getElementById('panel');
     if (!el) return 0;
+    if (el.classList.contains('is-collapsed')) return 0;
     const r = el.getBoundingClientRect();
-    if (r.width >= window.innerWidth - 32) return 0;
+    if (r.width <= 0 || r.width >= window.innerWidth - 32) return 0;
     return Math.round(window.innerWidth - r.left);
   };
 
   let padding = { right: 0, bottom: 0 };
-  const mobileBottom = () => (window.innerWidth <= 768 ? 120 : 0);
+  const mobileBottom = () => (window.innerWidth <= 768 ? 110 : 0);
 
   map.on('load', () => {
     padding = { right: panelInset(), bottom: mobileBottom() };
@@ -504,10 +624,22 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     map,
     maplibregl,
     RAY_MIN_ZOOM,
-    NIGHT_TILE_SIZE,
 
-    /** 外观模式只影响界面，不改变地球底图。 */
-    setSurface() {},
+    /** 外观模式联动地球底图背景与大气环颜色（不改变卫星底图本身）。 */
+    setSurface(next) {
+      const surf = next === 'dark' ? 'dark' : 'light';
+      if (surf === surfaceMode) return;
+      surfaceMode = surf;
+      applySky();
+      map.triggerRepaint();
+    },
+
+    /** 地名 / 国界 / 日月直射点图层开关。 */
+    setLayerPrefs(prefs = {}) {
+      Object.assign(layerPrefs, prefs);
+      applyLayerPrefs();
+    },
+    getLayerPrefs: () => ({ ...layerPrefs }),
 
     /** 切换底图风格：'satellite' | 'dark' | 'terrain'。 */
     setBaseStyle(key) {
@@ -521,9 +653,15 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       setSubsolarTime(date);
     },
 
-    /** 画质档位：省电档降低像素比（地图与星空）。 */
+    /**
+     * 画质档位：
+     * - power：DPR 1，关闭缓动，适合软件渲染/省电
+     * - balanced：DPR 上限 1.5
+     * - high：DPR 上限 2
+     */
     setQuality(level) {
-      const dpr = level === 'power' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const raw = window.devicePixelRatio || 1;
+      const dpr = level === 'power' ? 1 : level === 'high' ? Math.min(raw, 2) : Math.min(raw, 1.5);
       try {
         if (typeof map.setPixelRatio === 'function') map.setPixelRatio(dpr);
       } catch { /* 忽略 */ }
@@ -630,6 +768,22 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     /** 右侧面板占用的宽度（像素）。 */
     panelInset,
 
+    /** 平滑更新内容区 padding：折叠/展开面板后让地球回到剩余视野正中心。 */
+    setInset(rightInset, { animate = true, bottom = null } = {}) {
+      const next = {
+        right: window.innerWidth > 768 ? Math.max(0, Math.round(rightInset || 0)) : 0,
+        bottom: bottom == null ? mobileBottom() : Math.max(0, Math.round(bottom)),
+      };
+      padding = next;
+      try {
+        if (animate && map.isStyleLoaded()) {
+          map.easeTo({ padding: next, duration: 420, easing: (t) => 1 - Math.pow(1 - t, 3), essential: true });
+        } else {
+          map.setPadding(next);
+        }
+      } catch { /* 忽略 */ }
+    },
+
     centerLon: () => map.getCenter().lng,
     centerLat: () => map.getCenter().lat,
     /** 相机中心（地球视盘中心）在视口里的像素坐标；带 padding 时会偏离画布中点。 */
@@ -673,13 +827,63 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     },
 
     destroy() {
-      clearInterval(nightTimer);
+      if (nightPauseTimer) clearTimeout(nightPauseTimer);
       cancelZoomSequence();
-      window.removeEventListener('resize', collapseAttribOnMobile);
       map.remove();
-      maplibregl.removeProtocol(nightProtocol);
     },
   };
+}
+
+/** 地名图层 id（图层开关用）。 */
+const PLACE_LABEL_LAYER_IDS = [
+  'label-country', 'label-state', 'label-city-major', 'label-city', 'label-city-all',
+  'label-town', 'label-village',
+];
+
+/** 生成 96×96 的太阳 / 月球小图标（MapLibre addImage 用）。 */
+function makeOrbImage(kind) {
+  const S = 96;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const cx = S / 2;
+  const cy = S / 2;
+  if (kind === 'sun') {
+    const halo = g.createRadialGradient(cx, cy, 2, cx, cy, S * 0.48);
+    halo.addColorStop(0, 'rgba(255, 248, 214, 1)');
+    halo.addColorStop(0.25, 'rgba(255, 208, 118, 0.95)');
+    halo.addColorStop(0.55, 'rgba(255, 150, 64, 0.34)');
+    halo.addColorStop(1, 'rgba(255, 120, 40, 0)');
+    g.fillStyle = halo;
+    g.fillRect(0, 0, S, S);
+    g.fillStyle = '#FFF8DE';
+    g.beginPath();
+    g.arc(cx, cy, 12, 0, Math.PI * 2);
+    g.fill();
+  } else {
+    const halo = g.createRadialGradient(cx, cy, 8, cx, cy, S * 0.46);
+    halo.addColorStop(0, 'rgba(196, 214, 255, 0.42)');
+    halo.addColorStop(1, 'rgba(140, 170, 255, 0)');
+    g.fillStyle = halo;
+    g.fillRect(0, 0, S, S);
+    g.save();
+    g.beginPath();
+    g.arc(cx, cy, 21, 0, Math.PI * 2);
+    g.clip();
+    const body = g.createRadialGradient(cx - 7, cy - 8, 2, cx, cy, 24);
+    body.addColorStop(0, '#FAF8F0');
+    body.addColorStop(0.7, '#D5D3CB');
+    body.addColorStop(1, '#9D9C98');
+    g.fillStyle = body;
+    g.fillRect(0, 0, S, S);
+    // 暗面月牙，贴地理真实感
+    g.fillStyle = 'rgba(10, 16, 30, 0.55)';
+    g.beginPath();
+    g.arc(cx + 15, cy - 6, 23, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  return g.getImageData(0, 0, S, S);
 }
 
 /** 国界与省界。 */

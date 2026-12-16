@@ -180,10 +180,10 @@ def main():
     d.text((228, 106), "afterglow", font=font(FONT_EN, 40), fill=(244, 246, 252, 255))
     d.text((230, 166), "朝霞与晚霞预报", font=font(FONT_REG, 19), fill=(160, 174, 204, 255))
 
-    d.text((112, 266), "400 KM 光路 · 三模型独立评分", font=font(FONT_BOLD, 23), fill=(255, 172, 122, 255))
-    d.text((106, 300), "朝霞与晚霞预报", font=font(FONT_BOLD, 96), fill=(249, 250, 254, 255))
-    d.text((112, 440), "实时卫星云图 · 连续天色 · 打开就知道今天值不值得出门追霞",
-           font=font(FONT_REG, 24), fill=(200, 210, 232, 255))
+    d.text((112, 262), "400 KM 光路 · ECMWF / ICON / GFS 独立评分", font=font(FONT_BOLD, 22), fill=(255, 172, 122, 255))
+    d.text((104, 298), "晚霞预报", font=font(FONT_BOLD, 122), fill=(249, 250, 254, 255))
+    d.text((112, 460), "今晚的晚霞值不值得出门？朝霞、火烧云与追霞指数一次看清",
+           font=font(FONT_REG, 25), fill=(204, 214, 235, 255))
 
     # 底部小字（落在地球暗部）
     d.text((112, CH - 50), "afterglow · 朝霞晚霞预报", font=font(FONT_REG, 18), fill=(132, 144, 172, 255))

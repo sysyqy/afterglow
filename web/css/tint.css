@@ -40,8 +40,8 @@
 :root {
   /* 过渡时长：拖动时间轴时由 JS 每帧直写（--tint-dur: 0s），这里主要管切城市、
      切时段、明暗切换等跳变，浏览器对四个注册色变量逐帧补间。 */
-  --tint-dur: 0.9s;
-  --tint-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --tint-dur: 0.8s;
+  --tint-ease: cubic-bezier(0.22, 0.8, 0.28, 1);
   transition:
     --tint-accent var(--tint-dur) var(--tint-ease),
     --tint-bg-start var(--tint-dur) var(--tint-ease),

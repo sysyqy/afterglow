@@ -5,17 +5,17 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS, MODES } from '../state/theme.js?v=202612162359';
+import { MODE_LABELS } from '../state/theme.js?v=202612170122';
 import {
   BASE_STYLES, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
-} from '../state/settings.js?v=202612162359';
-import { MODEL_LABELS } from '../services/weather.js?v=202612162359';
-import { solarPosition } from '../core/astro.js?v=202612162359';
-import { createProfileCanvas } from './profile-canvas.js?v=202612162359';
+} from '../state/settings.js?v=202612170122';
+import { MODEL_LABELS } from '../services/weather.js?v=202612170122';
+import { solarPosition } from '../core/astro.js?v=202612170122';
+import { createProfileCanvas } from './profile-canvas.js?v=202612170122';
 import {
   DEFAULT_AUTHOR, TEMPLATES, buildExportJson, buildPlainText, downloadBlob, renderPoster, renderPosterBlob,
-} from './poster-export.js?v=202612162359';
-import { SLOTS } from './viewmodel.js?v=202612162359';
+} from './poster-export.js?v=202612170122';
+import { SLOTS } from './viewmodel.js?v=202612170122';
 
 const $ = (id) => document.getElementById(id);
 
@@ -465,8 +465,15 @@ export function createRenderer({
         if (slotNow && !slotNow.empty) {
           renderProfile(slotNow, currentVm, { sunElevationDeg: profileSunElev, accent: scrubColor || undefined });
         }
-        if (typeof onTimeScrub === 'function') {
-          onTimeScrub({ ms: at, frame, azimuthDeg: slotNow?.azimuthDeg });
+        if (!silent && typeof onTimeScrub === 'function') {
+          // 方位角必须跟该帧时刻走：旧版一直传所选时段的方位角，拖时间轴时
+          // 太阳射线纹丝不动，只有颜色在变。
+          let az = slotNow?.azimuthDeg;
+          try {
+            const sun = solarPosition(new Date(at), currentVm.latitude, currentVm.longitude);
+            if (sun && Number.isFinite(sun.azimuth)) az = sun.azimuth;
+          } catch { /* 用时段方位角兜底 */ }
+          onTimeScrub({ ms: at, frame, azimuthDeg: az });
         }
       } else if (!silent) {
         timeEl.textContent = fmtLocalHHMM(new Date(clamped), currentVm?.utcOffsetHours ?? 0);
@@ -649,12 +656,13 @@ export function createRenderer({
     }, 170);
   }
 
-  /** 第 1、4 节：两档切换器 + 液态玻璃滑块（自动档已移除）。 */
+  /** 三档切换器 + 液态玻璃滑块：自动（跟随太阳高度角）/ 浅色 / 深色。 */
   function renderThemeSeg(mode) {
     if (!els.themeSeg) return;
     els.themeSeg.classList.add('theme-seg');
+    const modes = ['sky', 'light', 'dark'];
     els.themeSeg.innerHTML = '<span class="theme-pill" aria-hidden="true"></span>'
-      + MODES.map((m) => `
+      + modes.map((m) => `
       <button class="segmented-btn" type="button" data-mode="${m}"
               aria-pressed="${m === mode}">${esc(MODE_LABELS[m])}</button>`).join('');
     pill = els.themeSeg.querySelector('.theme-pill');
@@ -737,6 +745,9 @@ export function createRenderer({
       els.handle.setAttribute('aria-valuenow', String(SNAP_ORDER.indexOf(snap)));
       els.handle.setAttribute('aria-valuetext', `面板${SNAP_LABELS[snap]}`);
     }
+    try {
+      document.dispatchEvent(new CustomEvent('afterglow:drawer', { detail: { snap, shown } }));
+    } catch { /* 忽略 */ }
     if (animate) {
       clearTimeout(applySnap._t);
       applySnap._t = setTimeout(() => els.panel.classList.remove('is-dragging'), 380);
@@ -955,14 +966,39 @@ export function createRenderer({
   });
 
   // ---------------------------------------------------------------- 设置中心
+  let settingsCloseTimer = 0;
   function setSettingsOpen(open) {
-    settingsOpen = !!open;
-    if (!els.settingsDrawer) return;
-    els.settingsDrawer.hidden = !settingsOpen;
-    if (els.settingsOverlay) els.settingsOverlay.hidden = !settingsOpen;
-    els.settingsDrawer.setAttribute('aria-hidden', String(!settingsOpen));
-    els.btnSettings?.setAttribute('aria-expanded', String(settingsOpen));
-    if (settingsOpen) renderSettings();
+    const next = !!open;
+    if (!els.settingsDrawer) { settingsOpen = next; return; }
+    clearTimeout(settingsCloseTimer);
+    if (next) {
+      settingsOpen = true;
+      els.settingsDrawer.classList.remove('is-closing');
+      els.settingsOverlay?.classList.remove('is-closing');
+      els.settingsDrawer.hidden = false;
+      if (els.settingsOverlay) els.settingsOverlay.hidden = false;
+      els.settingsDrawer.setAttribute('aria-hidden', 'false');
+      els.btnSettings?.setAttribute('aria-expanded', 'true');
+      renderSettings();
+      return;
+    }
+    if (settingsOpen) {
+      settingsOpen = false;
+      els.settingsDrawer.classList.add('is-closing');
+      els.settingsOverlay?.classList.add('is-closing');
+      els.settingsDrawer.setAttribute('aria-hidden', 'true');
+      els.btnSettings?.setAttribute('aria-expanded', 'false');
+      settingsCloseTimer = setTimeout(() => {
+        els.settingsDrawer.hidden = true;
+        if (els.settingsOverlay) els.settingsOverlay.hidden = true;
+        els.settingsDrawer.classList.remove('is-closing');
+        els.settingsOverlay?.classList.remove('is-closing');
+      }, 170);
+      return;
+    }
+    els.settingsDrawer.hidden = true;
+    if (els.settingsOverlay) els.settingsOverlay.hidden = true;
+    els.btnSettings?.setAttribute('aria-expanded', 'false');
   }
 
   function segButtons(key, options, current) {
@@ -1023,6 +1059,18 @@ export function createRenderer({
       </div>
 
       <div class="set-group">
+        <span class="set-label">地图显示</span>
+        <div class="set-seg set-seg-wrap">
+          ${[
+            ['showLabels', '地名'], ['showBoundaries', '国界'], ['showCelestial', '日月直射点'], ['meteors', '流星'],
+          ].map(([key, label]) => (
+            `<button type="button" data-toggle="${key}" aria-pressed="${s[key] !== false}">${label}</button>`
+          )).join('')}
+        </div>
+        <p class="set-hint">浅色画风下自动隐藏星点与银河；深色夜空 2–4 秒会随机划过流星。</p>
+      </div>
+
+      <div class="set-group">
         <span class="set-label">缓存</span>
         <div class="set-home-actions">
           <button class="btn set-danger" type="button" data-act="clear-cache">一键清缓存</button>
@@ -1037,6 +1085,13 @@ export function createRenderer({
   els.settingsBody?.addEventListener('click', (e) => {
     const btn = e.target?.closest?.('button');
     if (!btn) return;
+    if (btn.dataset.toggle) {
+      const key = btn.dataset.toggle;
+      const cur = getSettings ? getSettings() : {};
+      if (typeof onApplySettings === 'function') onApplySettings({ [key]: cur[key] === false });
+      renderSettings();
+      return;
+    }
     if (btn.dataset.key) {
       const { key, val } = btn.dataset;
       if (typeof onApplySettings === 'function') onApplySettings({ [key]: val });
@@ -1096,11 +1151,24 @@ export function createRenderer({
     ctx.drawImage(canvas, 0, 0);
   }
 
+  let workshopRaf = 0;
+  function scheduleWorkshopPreview() {
+    if (workshopRaf) return;
+    workshopRaf = requestAnimationFrame(() => {
+      workshopRaf = 0;
+      if (workshopOpen) renderWorkshopPreview();
+    });
+  }
+
+  let workshopCloseTimer = 0;
   function openWorkshop() {
     if (!currentVm || !currentSlotKey) return;
     const slot = currentSlot();
     if (!slot || slot.empty) { toast('该时段没有数据，无法导出海报'); return; }
+    clearTimeout(workshopCloseTimer);
     workshopOpen = true;
+    els.workshop?.classList.remove('is-closing');
+    els.workshopOverlay?.classList.remove('is-closing');
     if (els.workshop) els.workshop.hidden = false;
     if (els.workshopOverlay) els.workshopOverlay.hidden = false;
     els.workshop?.setAttribute('aria-hidden', 'false');
@@ -1111,10 +1179,19 @@ export function createRenderer({
   }
 
   function closeWorkshop() {
+    if (!workshopOpen) return;
     workshopOpen = false;
-    if (els.workshop) els.workshop.hidden = true;
-    if (els.workshopOverlay) els.workshopOverlay.hidden = true;
     els.workshop?.setAttribute('aria-hidden', 'true');
+    els.workshop?.classList.add('is-closing');
+    els.workshopOverlay?.classList.add('is-closing');
+    clearTimeout(workshopCloseTimer);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    workshopCloseTimer = setTimeout(() => {
+      if (els.workshop) els.workshop.hidden = true;
+      if (els.workshopOverlay) els.workshopOverlay.hidden = true;
+      els.workshop?.classList.remove('is-closing');
+      els.workshopOverlay?.classList.remove('is-closing');
+    }, reduce ? 0 : 170);
   }
 
   els.btnWorkshopClose?.addEventListener('click', closeWorkshop);
@@ -1124,15 +1201,16 @@ export function createRenderer({
     if (!tab) return;
     workshopTpl = tab.dataset.tpl;
     renderWorkshopTabs();
-    renderWorkshopPreview();
+    scheduleWorkshopPreview();
   });
   els.workshopShowAuthor?.addEventListener('change', () => {
     workshopShowAuthor = !!els.workshopShowAuthor.checked;
-    renderWorkshopPreview();
+    scheduleWorkshopPreview();
   });
   els.workshopAuthor?.addEventListener('input', () => {
     workshopAuthor = els.workshopAuthor.value;
-    renderWorkshopPreview();
+    if (els.workshopAuthor.disabled) return;
+    scheduleWorkshopPreview();
   });
 
   async function copyText(text, okMsg) {

@@ -14,7 +14,7 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, rayHeightKm, litCloudBaseHeight,
-} from '../core/raymarch.js?v=202612162359';
+} from '../core/raymarch.js?v=202612170122';
 
 /** 站点署名默认值。 */
 export const DEFAULT_AUTHOR = 'Afterglow · sysyqy.github.io/afterglow';
@@ -88,6 +88,22 @@ function isLightHex(hex) {
 /** 在背景色上选可读文字色。 */
 function readableOn(hex) {
   return isLightHex(hex) ? 'rgba(29,28,26,0.94)' : 'rgba(255,255,255,0.96)';
+}
+
+/**
+ * 海报用霞光色：被上游云墙挡死时模型给的 peakColor 是深灰蓝（[90,96,110]），
+ * 直接铺满整张背景会变成"一片死黑"。海报是传播物料，低饱和/过暗时统一回落到暖色品牌霞光，
+ * 画面里仍然用分数与结论如实说明今天没有火烧云。
+ */
+function posterGlow(slot) {
+  const raw = slot?.peakColor || '';
+  const rgb = hexToRgb(raw);
+  if (!rgb) return ACCENT;
+  const mx = Math.max(rgb[0], rgb[1], rgb[2]);
+  const mn = Math.min(rgb[0], rgb[1], rgb[2]);
+  const sat = mx - mn;
+  if (luminance(raw) < 0.13 || sat < 22) return ACCENT;
+  return raw;
 }
 
 /** 文字换行；返回结束 y。 */
@@ -186,7 +202,7 @@ export function buildPlainText(vm, slot, settings) {
  */
 export function drawProfileDiagram(ctx, slot, x, y, w, h, opts = {}) {
   const dark = !!opts.dark;
-  const accent = opts.accent || slot?.peakColor || ACCENT;
+  const accent = opts.accent || posterGlow(slot);
   const points = slot?.profilePoints || [];
   const elev = Number.isFinite(opts.sunElevationDeg) ? opts.sunElevationDeg : (slot?.elevationDeg ?? -2);
   const horizon = opts.horizonDeg ?? slot?.terrain?.horizonDeg ?? 0;
@@ -561,7 +577,7 @@ function renderMagazine(ctx, vm, slot, opts) {
   const W = 1080;
   const H = 1920;
   const M = 88;
-  const glow = slot.peakColor || ACCENT;
+  const glow = posterGlow(slot);
 
   paintSunsetBackground(ctx, W, H, glow);
 
@@ -705,7 +721,7 @@ function renderAstronomy(ctx, vm, slot, opts) {
   const W = 1080;
   const H = 1350;
   const M = 76;
-  const glow = slot.peakColor || '#8E7AA8';
+  const glow = posterGlow(slot);
 
   paintNightBackground(ctx, W, H);
 
@@ -836,7 +852,7 @@ function renderCinema(ctx, vm, slot, opts) {
   const W = 1920;
   const H = 1080;
   const M = 96;
-  const glow = slot.peakColor || ACCENT;
+  const glow = posterGlow(slot);
 
   paintSunsetBackground(ctx, W, H, glow);
 
@@ -941,7 +957,7 @@ function renderCinema(ctx, vm, slot, opts) {
 function renderWatermark(ctx, vm, slot, opts) {
   const W = 1600;
   const H = 360;
-  const glow = slot.peakColor || ACCENT;
+  const glow = posterGlow(slot);
 
   // 透明底：只画一条半透明深色水印条 + 左侧色条
   ctx.clearRect(0, 0, W, H);

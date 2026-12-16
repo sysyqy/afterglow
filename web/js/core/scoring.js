@@ -35,7 +35,7 @@ export const CONFIDENCE_MEDIUM_MAX = 28.0;
 
 /** 万里无云时火烧云得分上限。严格低于 20。
  *  单一来源（B6）：从 raymarch.js 导入，不再重复定义。 */
-import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612162359';
+import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612170122';
 export { CLEAR_SKY_SCORE_CAP };
 
 /** 地形遮挡仰角超过此值必须输出诊断文案。 */
@@ -165,19 +165,25 @@ function skyType(outcomes) {
 /** 一句话结论。 */
 function verdict(score, confidence, isClear, blocked) {
   if (score === null || score === undefined) return '数据不足，无法判断';
-  if (isClear) return '晴空微霞，无火烧云';
-  if (blocked && score < 30) return '别出门，红光被挡死了';
+  if (isClear) return '晴空微霞，没有火烧云';
   if (score >= 75) {
-    if (confidence === 'low') return '可能大烧但模型分歧大，务必看卫星云图确认';
-    return '值得蹲守';
+    if (confidence === 'low') return '有机会烧起来，但三套模型分歧大，出门前看一眼卫星云图';
+    return '值得蹲守，云和光都配合';
   }
   if (score >= 55) {
-    if (confidence === 'low') return '有戏但分歧大，谨慎出门';
-    return '值得一看';
+    if (confidence === 'low') return '有希望，模型意见不一，出发前先看云图';
+    return '值得去看看';
   }
-  if (score >= 35) return '一般，可看可不看';
-  if (confidence === 'low') return '谨防白跑';
-  return '别抱期望';
+  if (score >= 35) {
+    if (blocked) return '云层挡了一部分，有缝隙可以碰碰运气';
+    return '一般，顺路可以看，专程跑要斟酌';
+  }
+  if (score >= 20) {
+    if (blocked) return '红光被挡了大半，别专程跑，顺路看一眼就行';
+    return '希望不大，只有很窄的窗口';
+  }
+  if (confidence === 'low') return '按模型数据看希望很小，别白跑';
+  return '希望很小，不建议专程出门';
 }
 
 function fmt0(v) {
@@ -272,13 +278,25 @@ function diagnosis(outcomes, consensusScore, confidence, spread, isClear, opts) 
     lines.push(`${names} 未返回可评分数据，综合分仅基于其余模型`);
   }
 
-  // 兜底：一条都没有时给个诚实的说明，不编原因
+  // 兜底：一条都没有时按有值模型的平均透射率与本地画布量说明分数来源，不编原因
   if (lines.length === 0) {
     if (consensusScore !== null && consensusScore !== undefined) {
-      lines.push(
-        `综合分 ${fmt0(consensusScore)}，光路透射与本地画布均无明显短板，`
-        + '结果主要取决于云量配置',
-      );
+      let tSum = 0, tN = 0, cSum = 0, cN = 0;
+      for (const o of usable) {
+        if (Number.isFinite(o.transmittance)) { tSum += o.transmittance; tN += 1; }
+        if (Number.isFinite(o.canvas)) { cSum += o.canvas; cN += 1; }
+      }
+      if (tN > 0 && cN > 0) {
+        const tAvg = tSum / tN;
+        const cAvg = cSum / cN;
+        const weak = tAvg < 0.35 ? '上游 400 km 光路透射偏低' : (cAvg < 0.25 ? '本地可受光云量偏少' : '云量与透射的配合');
+        lines.push(
+          `综合分 ${fmt0(consensusScore)}：光路平均透射 ${ (tAvg * 100).toFixed(0) }%，`
+          + `本地可受光云量 ${ (cAvg * 100).toFixed(0) }%，主要受${weak}影响`,
+        );
+      } else {
+        lines.push(`综合分 ${fmt0(consensusScore)}，由在线模型的云量、透射率与遮挡计算加权得出`);
+      }
     } else {
       lines.push('三套模型都没有返回可评分的数据');
     }

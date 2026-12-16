@@ -496,34 +496,37 @@ html .maplibregl-ctrl-bottom-right {
     bottom: calc(var(--drawer-h, 96px) + var(--space-2));
   }
 
-  /* 版权条已由 controller.js 放到左下角（attributionControl.position）。
-     移动端默认展开成 330×64 大白块压住地图地名（实测截图），
-     强制收起成小圆 i 图标，点开才看详情。 */
-  /* 只在折叠态收起（小 i 图标）；展开态（.maplibregl-compact-show）必须能看版权文字，
-     旧版对展开态也写 max-width:28px + display:none，点开永远看不到（#15）。 */
-  html .maplibregl-ctrl-attrib {
-    max-width: calc(100vw - 96px);
-  }
-
-  html .maplibregl-ctrl-attrib:not(.maplibregl-compact-show) {
-    max-width: 28px;
-    overflow: hidden;
-  }
-
-  html .maplibregl-ctrl-attrib:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-inner {
-    display: none;
-  }
-
+  /* 版权条：MapLibre 的 details 默认带 compact-show 展开成三行大白块盖住地图。
+     窄屏统一改成单行、限宽、省略号的小胶囊，保留地图与数据署名链接，不提供展开按钮。 */
+  html .maplibregl-ctrl-attrib.maplibregl-compact,
   html .maplibregl-ctrl-attrib.maplibregl-compact-show {
-    max-width: calc(100vw - 96px);
-    overflow: visible;
+    min-height: 22px;
+    max-width: min(72vw, 340px);
+    padding: 3px 9px !important;
+    margin: 0 0 10px 10px !important;
+    overflow: hidden !important;
+    white-space: nowrap;
+    border-radius: 10px;
+    background: rgba(15, 22, 36, 0.62) !important;
+    color: rgba(255, 255, 255, 0.82);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-size: 10px;
+    line-height: 1.5;
   }
-
-  html .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-inner {
-    display: inline;
+  html[data-surface="light"] .maplibregl-ctrl-attrib.maplibregl-compact,
+  html[data-surface="light"] .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    background: rgba(250, 252, 255, 0.80) !important;
+    color: rgba(29, 36, 52, 0.72);
   }
-
-  html .maplibregl-ctrl-attrib-button {
-    opacity: 1;
+  html .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-inner {
+    display: inline-block !important;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
   }
+  html .maplibregl-ctrl-attrib a { color: inherit; }
+  html .maplibregl-ctrl-attrib-button { display: none !important; }
 }

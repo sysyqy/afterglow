@@ -30,14 +30,15 @@ export const MODES = ['light', 'dark'];
 /** 天色模式：跟随天色 / 深色 / 浅色。 */
 export const SKY_MODES = ['sky', 'light', 'dark'];
 
-/** 模式显示名。 */
+/** 模式显示名：顶部三档为 自动 / 浅色 / 深色。 */
 export const MODE_LABELS = {
+  sky: '自动',
   light: '浅色',
   dark: '深色',
 };
 
-/** 默认模式：跟随天色（太阳低于 -6° 才转深色，17:41 民用昏影仍保持浅色）。 */
-const DEFAULT_MODE = 'light';
+/** 默认模式：跟随天色（太阳低于 -5.5° 转深色，民用昏影保持暮光浅色）。 */
+const DEFAULT_MODE = 'sky';
 
 /**
  * 色锚点：太阳高度角（度）→ accent 颜色。
@@ -99,24 +100,24 @@ export function skyFromSun(elevationDeg, azimuthDeg) {
  */
 export const TINT_ANCHORS = {
   light: [
-    { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0xEE, 0xF0, 0xF6], bgEnd: [0xE6, 0xE8, 0xF0], glow: [142, 155, 196, 0.14] },
-    { h: -12, accent: [0x9A, 0x9C, 0xCB], bgStart: [0xEF, 0xEF, 0xF8], bgEnd: [0xE7, 0xE6, 0xF2], glow: [154, 156, 203, 0.16] },
-    { h: -6, accent: [0xA9, 0x96, 0xD0], bgStart: [0xF1, 0xEE, 0xF8], bgEnd: [0xE9, 0xE5, 0xF3], glow: [169, 150, 208, 0.18] },
-    { h: -3, accent: [0xD9, 0x77, 0x8E], bgStart: [0xF8, 0xEF, 0xF2], bgEnd: [0xF2, 0xE4, 0xE9], glow: [217, 119, 142, 0.20] },
-    { h: 0, accent: [0xD9, 0x77, 0x57], bgStart: [0xFB, 0xF0, 0xEA], bgEnd: [0xF6, 0xE4, 0xDC], glow: [217, 119, 87, 0.26] },
-    { h: 4, accent: [0xE0, 0x8A, 0x3C], bgStart: [0xFC, 0xF3, 0xE8], bgEnd: [0xF8, 0xE7, 0xD6], glow: [224, 138, 60, 0.24] },
-    { h: 10, accent: [0xD9, 0x77, 0x57], bgStart: [0xFA, 0xF9, 0xF5], bgEnd: [0xF3, 0xF1, 0xEA], glow: [217, 119, 87, 0.14] },
-    { h: 30, accent: [0xC9, 0x8A, 0x5E], bgStart: [0xFB, 0xFB, 0xF8], bgEnd: [0xF4, 0xF4, 0xEF], glow: [201, 138, 94, 0.10] },
+    { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0xDE, 0xE6, 0xF4], bgEnd: [0xCB, 0xD7, 0xEC], glow: [142, 155, 196, 0.14] },
+    { h: -12, accent: [0x9A, 0x9C, 0xCB], bgStart: [0xE5, 0xE8, 0xF6], bgEnd: [0xD4, 0xDA, 0xEF], glow: [154, 156, 203, 0.16] },
+    { h: -6, accent: [0xA9, 0x96, 0xD0], bgStart: [0xF2, 0xE5, 0xF0], bgEnd: [0xE2, 0xD7, 0xEA], glow: [169, 150, 208, 0.18] },
+    { h: -3, accent: [0xD9, 0x77, 0x8E], bgStart: [0xF8, 0xE3, 0xE0], bgEnd: [0xEC, 0xD5, 0xDC], glow: [217, 119, 142, 0.20] },
+    { h: 0, accent: [0xE0, 0x7A, 0x56], bgStart: [0xFB, 0xE7, 0xD8], bgEnd: [0xF0, 0xD8, 0xCF], glow: [224, 122, 86, 0.24] },
+    { h: 4, accent: [0xE0, 0x8A, 0x3C], bgStart: [0xFD, 0xEC, 0xD9], bgEnd: [0xF5, 0xDF, 0xCA], glow: [224, 138, 60, 0.22] },
+    { h: 10, accent: [0xD9, 0x77, 0x57], bgStart: [0xEB, 0xF2, 0xF9], bgEnd: [0xDD, 0xE8, 0xF3], glow: [217, 119, 87, 0.12] },
+    { h: 30, accent: [0xC9, 0x8A, 0x5E], bgStart: [0xEE, 0xF4, 0xFA], bgEnd: [0xE1, 0xEB, 0xF5], glow: [201, 138, 94, 0.10] },
   ],
   dark: [
-    { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0x15, 0x16, 0x1C], bgEnd: [0x12, 0x13, 0x18], glow: [142, 155, 196, 0.14] },
-    { h: -12, accent: [0x9A, 0x9C, 0xCB], bgStart: [0x17, 0x17, 0x1F], bgEnd: [0x14, 0x14, 0x1B], glow: [154, 156, 203, 0.16] },
-    { h: -6, accent: [0xA9, 0x96, 0xD0], bgStart: [0x19, 0x18, 0x22], bgEnd: [0x15, 0x15, 0x1D], glow: [169, 150, 208, 0.18] },
-    { h: -3, accent: [0xA6, 0x94, 0xD8], bgStart: [0x1A, 0x19, 0x26], bgEnd: [0x16, 0x15, 0x1F], glow: [166, 148, 216, 0.20] },
-    { h: 0, accent: [0xE0, 0x8A, 0x6C], bgStart: [0x22, 0x1C, 0x19], bgEnd: [0x1C, 0x17, 0x15], glow: [224, 138, 108, 0.26] },
-    { h: 4, accent: [0xE5, 0x9A, 0x52], bgStart: [0x23, 0x1E, 0x18], bgEnd: [0x1D, 0x18, 0x13], glow: [229, 154, 82, 0.24] },
-    { h: 10, accent: [0xD9, 0x77, 0x57], bgStart: [0x17, 0x16, 0x14], bgEnd: [0x14, 0x13, 0x12], glow: [217, 119, 87, 0.12] },
-    { h: 30, accent: [0xC9, 0x8A, 0x5E], bgStart: [0x18, 0x18, 0x16], bgEnd: [0x15, 0x15, 0x13], glow: [201, 138, 94, 0.10] },
+    { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0x10, 0x1A, 0x2E], bgEnd: [0x0B, 0x12, 0x22], glow: [142, 155, 196, 0.18] },
+    { h: -12, accent: [0x9A, 0x9C, 0xCB], bgStart: [0x11, 0x1D, 0x33], bgEnd: [0x0C, 0x14, 0x26], glow: [154, 156, 203, 0.18] },
+    { h: -6, accent: [0xA9, 0x96, 0xD0], bgStart: [0x16, 0x20, 0x38], bgEnd: [0x0F, 0x17, 0x2A], glow: [169, 150, 208, 0.20] },
+    { h: -3, accent: [0xB3, 0x94, 0xD8], bgStart: [0x22, 0x1F, 0x2E], bgEnd: [0x16, 0x18, 0x28], glow: [179, 148, 216, 0.20] },
+    { h: 0, accent: [0xE0, 0x8A, 0x6C], bgStart: [0x2A, 0x1D, 0x1B], bgEnd: [0x1E, 0x17, 0x17], glow: [224, 138, 108, 0.24] },
+    { h: 4, accent: [0xE5, 0x9A, 0x52], bgStart: [0x2B, 0x22, 0x19], bgEnd: [0x1F, 0x19, 0x14], glow: [229, 154, 82, 0.22] },
+    { h: 10, accent: [0xD9, 0x77, 0x57], bgStart: [0x14, 0x17, 0x1F], bgEnd: [0x10, 0x13, 0x19], glow: [217, 119, 87, 0.12] },
+    { h: 30, accent: [0xC9, 0x8A, 0x5E], bgStart: [0x15, 0x1A, 0x22], bgEnd: [0x11, 0x16, 0x1C], glow: [201, 138, 94, 0.10] },
   ],
 };
 
@@ -248,7 +249,7 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
 
   /** 跟随天色时：太阳低于 -6°（蓝调之后）才转深色，民用昏影保持浅色。 */
   const autoSurface = () => (
-    Number.isFinite(elevationDeg) && elevationDeg < -6 ? 'dark' : 'light'
+    Number.isFinite(elevationDeg) && elevationDeg <= -5.5 ? 'dark' : 'light'
   );
   const targetSurface = () => (
     skyMode === 'dark' ? 'dark' : skyMode === 'light' ? 'light' : autoSurface()
@@ -348,7 +349,9 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     setSun(elev, az, immediate = false) {
       if (Number.isFinite(elev)) elevationDeg = elev;
       if (Number.isFinite(az)) azimuthDeg = az;
-      if (immediate) root.style.setProperty('--tint-dur', '0s');
+      // 拖动时只把补间压到 140ms，绝不能写 0s：一旦写成 0s，后面切时段、
+      // 切城市、重渲染天色都会永久硬跳（旧版 --tint-dur:0s 卡死的根因）。
+      if (immediate) root.style.setProperty('--tint-dur', '140ms');
       apply();
     },
 
@@ -410,15 +413,15 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
      * @param {'light'|'dark'} [target] 目标模式；不传则切到另一档
      */
     async switchWithTransition(_originEl, target) {
-      const next = MODES.includes(target) ? target : (mode === 'light' ? 'dark' : 'light');
+      const next = SKY_MODES.includes(target) ? target : (surface === 'light' ? 'dark' : 'light');
       const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       const performSwitch = () => {
         root.classList.add('theme-switching');
         skyMode = next;
-        mode = next;
         try {
-          localStorage.setItem(STORAGE_KEY, mode);
+          if (next === 'sky') localStorage.removeItem(STORAGE_KEY);
+          else localStorage.setItem(STORAGE_KEY, next);
         } catch {
           /* 忽略 */
         }

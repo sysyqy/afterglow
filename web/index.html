@@ -3,46 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
-  <meta name="theme-color" content="#FAF9F5" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#171614" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="朝霞与晚霞预报：点击地图任意机位，实时推演 400 公里光路上的云层遮挡，三套数值模型独立评分，告诉你今天值不值得出门。">
-  <title>afterglow · 朝霞与晚霞预报</title>
+  <meta name="theme-color" content="#EBF2F9">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="按你的机位实时算 400 公里光路：云层挡没挡住、晚霞能烧多红、几点出门最合适。三套气象模型各自独立评分，云图、晨昏线和光路剖面都能直接看。">
+  <meta name="keywords" content="晚霞预报,朝霞预报,火烧云预报,晚霞指数,朝霞指数,晚霞概率,追霞,摄影天气,日落时间,日出时间,卫星云图,云层遮挡,400公里光路,霞光预报,afterglow">
+  <meta name="author" content="Afterglow">
+  <meta name="robots" content="index,follow">
+  <link rel="canonical" href="https://sysyqy.github.io/afterglow/">
+  <title>晚霞预报 · 朝霞与火烧云值不值得出门 | Afterglow</title>
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="afterglow">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:url" content="https://sysyqy.github.io/afterglow/">
-  <meta property="og:title" content="afterglow · 朝霞与晚霞预报">
-  <meta property="og:description" content="400 公里光路剖面、三套气象模型独立评分、动态卫星云图与连续天色。打开就知道今天值不值得出门追霞。">
+  <meta property="og:title" content="晚霞预报 · 今晚的晚霞值不值得出门？">
+  <meta property="og:description" content="400 公里云层光路、三套气象模型独立评分、实时卫星云图与 400 km 光路剖面。点一下地图，就知道今天傍晚会不会烧。">
   <meta property="og:image" content="https://sysyqy.github.io/afterglow/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="afterglow 朝霞与晚霞预报：地球弧线上一道霞光与太阳微光">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:alt" content="Afterglow 晚霞预报：地平线上的霞光弧线与太阳微光">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="afterglow · 朝霞与晚霞预报">
-  <meta name="twitter:description" content="400 公里光路剖面、三套气象模型独立评分、动态卫星云图与连续天色。">
+  <meta name="twitter:title" content="晚霞预报 · 今晚的晚霞值不值得出门？">
+  <meta name="twitter:description" content="按你的机位算 400 公里云层光路，三套模型独立评分，云图和光路剖面直接看。">
   <meta name="twitter:image" content="https://sysyqy.github.io/afterglow/assets/og-image.png">
+  <meta name="twitter:image:alt" content="Afterglow 晚霞预报社交预览图">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="afterglow">
   <meta name="application-name" content="afterglow">
 
-  <link rel="manifest" href="manifest.webmanifest?v=202612162359">
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612162359">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612162359">
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612162359">
+  <link rel="manifest" href="manifest.webmanifest?v=202612170122">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612170122">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612170122">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612170122">
 
-  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612162359">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612170122">
 
   <link rel="preconnect" href="https://api.open-meteo.com" crossorigin>
   <link rel="preconnect" href="https://gibs.earthdata.nasa.gov" crossorigin>
-  <link rel="stylesheet" href="css/tokens.css?v=202612162359">
-  <link rel="stylesheet" href="css/tint.css?v=202612162359">
-  <link rel="stylesheet" href="css/layout.css?v=202612162359">
-  <link rel="stylesheet" href="css/components.css?v=202612162359">
-  <link rel="stylesheet" href="css/motion.css?v=202612162359">
-  <link rel="stylesheet" href="css/upgrade.css?v=202612162359">
+  <link rel="stylesheet" href="css/tokens.css?v=202612170122">
+  <link rel="stylesheet" href="css/tint.css?v=202612170122">
+  <link rel="stylesheet" href="css/layout.css?v=202612170122">
+  <link rel="stylesheet" href="css/components.css?v=202612170122">
+  <link rel="stylesheet" href="css/motion.css?v=202612170122">
+  <link rel="stylesheet" href="css/upgrade.css?v=202612170122">
+  <link rel="stylesheet" href="css/redesign.css?v=202612170122">
 
   <style>
     /* MapLibre 控件位置：右下角，与左上角搜索框零重叠 */
@@ -75,6 +82,7 @@
 
   <!-- 星空背景（3D 模式显示，2D 隐藏；地球外围是页面背景，不是引擎画的） -->
   <canvas id="starfield" aria-hidden="true"></canvas>
+  <canvas id="meteor-layer" aria-hidden="true"></canvas>
 
   <!-- 地图：MapLibre 单引擎，滚轮缩放自然在 3D 地球与 2D 平面间过渡 -->
   <div id="map" role="application" aria-label="交互地图，点击任意位置查看该机位的朝晚霞预报"></div>
@@ -161,6 +169,7 @@
           </svg>
         </button>
       </header>
+      <div id="panel-climate-slot" class="panel-climate-slot"></div>
 
       <!-- 空态：定位失败或未选择 -->
       <div id="empty-state" class="empty-state">
@@ -300,6 +309,22 @@
 
   <div id="toast" class="toast glass-raised" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/main.js?v=202612162359"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Afterglow 晚霞预报",
+    "alternateName": "朝霞与晚霞物理预报",
+    "url": "https://sysyqy.github.io/afterglow/",
+    "applicationCategory": "WeatherApplication",
+    "operatingSystem": "Web",
+    "browserRequirements": "Requires JavaScript and WebGL",
+    "description": "按机位计算 400 公里球面大气光路，ECMWF、ICON、GFS 三套模型独立评分，预报朝霞与晚霞值不值得出门。",
+    "inLanguage": "zh-CN",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
+    "image": "https://sysyqy.github.io/afterglow/assets/og-image.png"
+  }
+  </script>
+  <script type="module" src="js/main.js?v=202612170122"></script>
 </body>
 </html>

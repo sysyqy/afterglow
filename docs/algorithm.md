@@ -410,15 +410,17 @@ rgb = c·k
 | 条件 | 结论 |
 |---|---|
 | `score === null` | 数据不足，无法判断 |
-| `isClear` | 晴空微霞，无火烧云 |
-| `blocked && score < 30` | 别出门，红光被挡死了 |
-| `score ≥ 75 && confidence === 'low'` | 可能大烧但模型分歧大，务必看卫星云图确认 |
-| `score ≥ 75` | 值得蹲守 |
-| `score ≥ 55 && confidence === 'low'` | 有戏但分歧大，谨慎出门 |
-| `score ≥ 55` | 值得一看 |
-| `score ≥ 35` | 一般，可看可不看 |
-| `confidence === 'low'` | 谨防白跑 |
-| 其他 | 别抱期望 |
+| `isClear` | 晴空微霞，没有火烧云 |
+| `score ≥ 75 && confidence === 'low'` | 有机会烧起来，但三套模型分歧大，出门前看一眼卫星云图 |
+| `score ≥ 75` | 值得蹲守，云和光都配合 |
+| `score ≥ 55 && confidence === 'low'` | 有希望，模型意见不一，出发前先看云图 |
+| `score ≥ 55` | 值得去看看 |
+| `score ≥ 35 && blocked` | 云层挡了一部分，有缝隙可以碰碰运气 |
+| `score ≥ 35` | 一般，顺路可以看，专程跑要斟酌 |
+| `score ≥ 20 && blocked` | 红光被挡了大半，别专程跑，顺路看一眼就行 |
+| `score ≥ 20` | 希望不大，只有很窄的窗口 |
+| `confidence === 'low'` | 按模型数据看希望很小，别白跑 |
+| 其他 | 希望很小，不建议专程出门 |
 
 ### 4.5 diagnosis 优先级
 
@@ -481,12 +483,13 @@ horizonDeg = max(dipDeg, max_i alpha_i)
 
 - **地图引擎**：MapLibre GL JS 6.22.0 本地托管于 `web/vendor/maplibre/`（`maplibre-gl.mjs` + `maplibre-gl-worker.mjs` + CSS），不依赖外部 CDN；`setProjection({type:'globe'})`，初始中心 `[105, 20]`、zoom 1.6，`minZoom 0.5`、`maxZoom 18`，俯仰上限 52°。
 - **底图**：Esri World Imagery 卫星影像 `maxzoom 18`；OpenFreeMap 矢量地名/边界；中文名优先 `name:zh`，按 `/`、`;`、`·` 取首段并用内置对照表补译，过滤 `maritime=1` 海上边界。底图风格支持 `satellite / dark / terrain`，只改影像瓦片与栅格调色。
-- **大气边缘**：`setSky` 的 `sky-color` 透明（`rgba(6,11,24,0)`），`horizon-color` 为 0.62 透明度细蓝，`fog-color` 0.14，`atmosphere-blend` 随 zoom `0→0.5, 4→0.30, 7→0.10, 9→0`，避免地球外围出现暗色遮罩。
-- **昼夜明暗**：`afterglow-night://v<token>/{z}/{x}/{y}`，`nightTileRGBA` 逐像素计算，固定 64×64 交给 GPU 线性插值；`sin h = sin φ sin δ + cos φ cos δ cos(λ − λ_s)`，`k = clamp((3 − h)/9, 0, 1)`，`rgb(2,6,18)`，alpha `round(k×150)`，`maxzoom 5`，`NIGHT_REFRESH_MS = 15 min`，拖动时间轴时立即重算。
+- **大气边缘**：`setSky` 的 `sky-color` 透明（`rgba(6,11,24,0)`），`horizon-color` 浅色 `rgba(126,178,245,0.20)` / 深色 `rgba(92,154,255,0.26)`，`fog-color` 0.04–0.05，`atmosphere-blend` 随 zoom `0→0.15, 4→0.07, 7→0.02, 9→0`，不把背景星空遮成暗色黑圈。
+- **昼夜明暗**：`web/js/map/night-overlay.js` 在 1024×512 等距柱状 Canvas 上逐像素计算 `sin h = sin φ sin δ + cos φ cos δ cos(λ − λ_s)`，用 2048 档太阳高度角 LUT 生成带民用暮光暖带与紫带的连续夜半球，作为 MapLibre `type:'canvas'` 的全球 CanvasSource 叠加，直射点变化超过 0.002° 时重绘（`play()` 触发上传，80 ms 后 `pause()`），无瓦片协议、无 15 分钟定时器。
 - **射线**：`setRay(lat, lon, az, 400)` 沿大圆生成 64 段折线，`RAY_MIN_ZOOM = 9`，线 `#FF8A3D`，虚线 `[2,2]`。
 - **卫星云图**：GIBS WMTS Band 13 Clean Infrared，Himawari-9 / GOES-East / GOES-West 按经度择一，`z ≤ 6`、`latLimit = 76°`、默认透明度 0.62；Capabilities 缓存 30 分钟，成像时刻生成最近 2 小时 5 帧（30 分钟步长），每 900 ms 循环播放；透明度滑块范围 20%–100%，同时作用于栅格层与欧洲/非洲 Open-Meteo 5×5 云量格点兜底层。欧洲与非洲无静止卫星层时显示明确说明，不请求空瓦片。
 - **连续天色**：`tintAt(h, surface)` 在 8 个锚点（`h = -18, -12, -6, -3, 0, 4, 10, 30`）上对 `accent / bgStart / bgEnd / glow` 各通道做单调三次 Hermite（PCHIP）插值，写出 `--tint-accent / --tint-bg-start / --tint-bg-end / --tint-glow` 四个 CSS 注册变量；`--accent / --glow / --accent-soft` 为别名，由 `tint.css` 的 `@property` 过渡负责平滑。
-- **WebGL 星空**：固定种子程序化星表 7000 颗（星等累积分布 `N(<m) ∝ 10^(0.5m)`）加约 1.6 万银河微粒与暗尘带，合计 26774 个点一次性上传 GPU；顶点着色器用银道坐标 J2000 旋转矩阵与 MapLibre 真实相机经纬度、缩放、俯仰、方位、垂直 FOV、主点 `centerPx()` 做球面透视投影，逐帧跟随拖动/缩放，无等距方位鱼眼、无松手重建。`zoom ≥ 10` 隐藏星空，浅色主题降低星点亮度。
+- **WebGL 星空**：固定种子程序化星表 5600 颗（星等累积分布 `N(<m) ∝ 10^(0.5m)`）、约 1.8 万银河微粒、3000 银心暖光粒子与 4000 暗尘粒子；片元着色器再用视线基向量计算银道面（北银极 J2000）的宽冷银河带、银心暖亮与双层暗尘带。顶点着色器用银道坐标旋转矩阵与 MapLibre 真实相机经纬度、缩放、俯仰、方位、垂直 FOV、主点 `centerPx()` 做球面透视投影，逐帧跟随拖动/缩放，无等距方位鱼眼、无松手重建。`zoom ≥ 10` 或浅色主题隐藏星空与流星并停止渲染。
+- **流星**：`web/js/map/meteor.js` 独立 2D Canvas，仅深色 3D 模式启用；每 2–4 秒随机一轮，72% 为 1–2 颗、19% 为 3–5 颗、7.5% 为 6–10 颗、1.5% 为 11–18 颗，随机起点、方向、长度与寿命，空闲时清空画布并停止 rAF。
 - **月球**：Meeus 第 47 章截断级数（表 47.A/47.B 各前 60 项 + A1/A2/A3 附加项）；`elongation = acos(cos β cos Δλ)`，`illumination = (1 − cos elongation)/2`，`phase = elongation/360`；视差 `asin(R/d)`；折射 Sæmundsson；亮面朝向太阳屏幕方向，终结线椭圆半轴 `R·|cos elongation|`。
 
 ---

@@ -1,18 +1,25 @@
 {
   "id": "./",
-  "name": "afterglow · 朝霞与晚霞预报",
+  "name": "晚霞预报 · 朝霞与火烧云",
   "short_name": "afterglow",
-  "description": "点击地图任意机位，实时推演 400 公里光路上的云层遮挡，三套数值模型独立评分。",
+  "description": "朝霞与晚霞物理预报：ECMWF / ICON / GFS 三模型独立 400 km 光路计算，三维地球与实时卫星云图，一眼判断今晚值不值得出门。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
-  "background_color": "#FAF9F5",
-  "theme_color": "#D97757",
-  "categories": ["photo", "weather", "utilities"],
+  "background_color": "#EBF2F9",
+  "theme_color": "#EBF2F9",
+  "categories": [
+    "photo",
+    "weather",
+    "utilities"
+  ],
   "prefer_related_applications": false,
   "icons": [
     {
@@ -46,21 +53,39 @@
       "short_name": "今朝",
       "description": "查看今天日出的朝霞预报",
       "url": "./?slot=todaySunrise",
-      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "assets/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "今晚晚霞",
       "short_name": "今晚",
       "description": "查看今天日落的晚霞预报",
       "url": "./?slot=todaySunset",
-      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "assets/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "明晚晚霞",
       "short_name": "明晚",
       "description": "查看明天日落的晚霞预报",
       "url": "./?slot=tomorrowSunset",
-      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "assets/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
