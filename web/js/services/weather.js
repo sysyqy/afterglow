@@ -40,7 +40,7 @@ export const TERRAIN_DISTANCES_KM = [0.5, 1.5, 3, 5, 8, 12, 17, 23, 30, 40, 50];
 
 const SITE_VARS = [
   'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high',
-  'visibility', 'relative_humidity_2m', 'relative_humidity_700hPa',
+  'visibility', 'relative_humidity_2m',
   'precipitation', 'surface_pressure', 'temperature_2m', 'wind_speed_10m',
 ];
 const RAY_VARS = ['cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'precipitation'];
@@ -138,6 +138,8 @@ function siteUrl(lat, lon) {
   // 观测点用当地时区请求，是为了拿到 utc_offset_seconds
   u.searchParams.set('timezone', 'auto');
   u.searchParams.set('forecast_days', '3');
+  // 实况接口：温度/湿度/风速优先用 current，而不是模型逐小时值
+  u.searchParams.set('current', 'temperature_2m,relative_humidity_2m,wind_speed_10m');
   u.searchParams.set('hourly', SITE_VARS.join(','));
   u.searchParams.set('models', MODELS.join(','));
   return u.toString();
@@ -159,7 +161,7 @@ function aodUrl(lat, lon) {
   u.searchParams.set('longitude', lon.toFixed(5));
   u.searchParams.set('timezone', 'GMT');
   u.searchParams.set('forecast_days', '3');
-  u.searchParams.set('hourly', 'aerosol_optical_depth,pm2_5,european_aqi');
+  u.searchParams.set('hourly', 'aerosol_optical_depth,pm2_5,european_aqi,us_aqi');
   return u.toString();
 }
 
@@ -170,6 +172,28 @@ function valueAt(sample, baseVar, model, timeIndex) {
   if (!Array.isArray(arr)) return null;
   const v = arr[timeIndex];
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** 多模型按权重加权；某模型缺测时按其余模型权重归一。 */
+function weightedModelValue(sample, baseVar, timeIndex) {
+  let sum = 0;
+  let wsum = 0;
+  for (const m of MODELS) {
+    const v = valueAt(sample, baseVar, m, timeIndex);
+    if (v !== null) { sum += v * MODEL_WEIGHTS[m]; wsum += MODEL_WEIGHTS[m]; }
+  }
+  return wsum > 0 ? sum / wsum : null;
+}
+
+/** 在方位角表里按容差找最近下标，避免浮点误差让整条光路被静默丢弃。 */
+export function findAzimuthIndex(azimuths, azimuthDeg, toleranceDeg = 0.01) {
+  let best = -1;
+  let bestDiff = Infinity;
+  for (let i = 0; i < azimuths.length; i++) {
+    const diff = Math.abs(azimuths[i] - azimuthDeg);
+    if (diff < bestDiff) { bestDiff = diff; best = i; }
+  }
+  return bestDiff <= toleranceDeg ? best : -1;
 }
 
 function gmtIndex(sample, whenUtc) {
@@ -195,8 +219,11 @@ export function dipAngleDeg(elevationM) {
  */
 export function visibilityFromAod(aod550, relativeHumidity) {
   const rh = Math.max(0, Math.min(1, relativeHumidity ?? 0.5));
-  const layerKm = 1.0 * (1 + 1.8 * Math.max(0, rh - 0.4));
-  const betaAerosol = Math.max(0, aod550) / layerKm;
+  // 吸湿增长：相对湿度越高，气溶胶粒径与消光系数越大，能见度越低。
+  // 旧版把增长因子乘在分母（气层厚度）上，方向反了——高湿反而看得更远。
+  const hygroscopicGrowth = 1 + 1.8 * Math.max(0, rh - 0.4);
+  const layerKm = 1.0;
+  const betaAerosol = Math.max(0, aod550) * hygroscopicGrowth / layerKm;
   const betaRayleigh = 0.0116;
   const vis = 3.912 / (betaAerosol + betaRayleigh);
   return Math.max(0.2, Math.min(80, vis));
@@ -381,7 +408,7 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   const gmtStamp = whenUtc.toISOString().slice(0, 13) + ':00';
   const aqIndex = bundle.aq?.hourly?.time?.indexOf(gmtStamp) ?? -1;
 
-  const azIndex = azimuths.indexOf(azimuthDeg);
+  const azIndex = findAzimuthIndex(azimuths, azimuthDeg);
   const nRay = RAY_DISTANCES_KM.length - 1;
   const siteLat = site.latitude ?? bundle.latitude;
   const siteLon = site.longitude ?? bundle.longitude;
@@ -390,6 +417,11 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
     lat: siteLat, lon: siteLon, distanceKm: 0, sample: site,
   }];
   const raySamples = [];
+  if (azIndex < 0 && rays.length > 0) {
+    warnings.push('光路采样方位角与当前事件不匹配，上游云量未纳入');
+  } else if (rays.length !== azimuths.length * nRay) {
+    warnings.push('上游光路采样不完整，仅按观测点云量估算');
+  }
   if (azIndex >= 0 && rays.length === azimuths.length * nRay) {
     for (let i = 0; i < nRay; i++) {
       const s = rays[azIndex * nRay + i];
@@ -410,6 +442,9 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   // 旧版 +1 让第二个方位角整体错位 1 格、末位越界 undefined。
   const nTerrain = TERRAIN_DISTANCES_KM.length;
   const elev = terrain?.elevation;
+  if (!Array.isArray(elev) || elev.length !== terrainCoords.length) {
+    warnings.push('地形高程未取到，地平线按平地估算');
+  }
   if (Array.isArray(elev) && elev.length === terrainCoords.length) {
     originElevationM = elev[0] ?? originElevationM;
     horizonDeg = dipAngleDeg(originElevationM);
@@ -452,9 +487,15 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   const nowKey = `${nowStamp.slice(0, 10)}T${nowStamp.slice(11, 13)}:00`;
   const nowIndex = site.hourly.time.indexOf(nowKey);
   const ci = nowIndex >= 0 ? nowIndex : timeIndex;
-  const humidity = valueAt(site, 'relative_humidity_2m', MODELS[0], ci);
+  const cur = site.current || {};
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const curTemp = num(cur.temperature_2m);
+  const curHumidity = num(cur.relative_humidity_2m);
+  const curWindKmh = num(cur.wind_speed_10m);
+  const humidity = curHumidity ?? weightedModelValue(site, 'relative_humidity_2m', ci);
   const gfsVisibilityM = valueAt(site, 'visibility', 'gfs_seamless', ci);
-  const aqNow = bundle.aq?.hourly?.european_aqi;
+  // AQI 用美国 EPA 指数（us_aqi），欧洲指数（european_aqi）的 44 不能标成「中等」。
+  const aqNow = bundle.aq?.hourly?.us_aqi;
   const pmNow = bundle.aq?.hourly?.pm2_5;
   // AQI 与微气候的其它字段都取「当前小时」。旧版用 aqIndex（事件时刻的 GMT 小时），
   // 明早/明晚的事件可能落在 AQ 的 72 小时窗口边缘或形状不同的时间轴上，
@@ -462,11 +503,11 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   // AQ 请求用 timezone=GMT，时间字符串是 GMT 小时（无 Z）。
   // nowKey 是当地小时，不能直接拿来索引 AQ 数组——必须用 GMT 的当前小时。
   const climate = {
-    temperatureC: valueAt(site, 'temperature_2m', MODELS[0], ci),
+    temperatureC: curTemp ?? weightedModelValue(site, 'temperature_2m', ci),
     weatherText: weatherTextFromModels(site, ci),
     humidity,
     windSpeedMs: (() => {
-      const v = valueAt(site, 'wind_speed_10m', MODELS[0], ci);
+      const v = curWindKmh ?? weightedModelValue(site, 'wind_speed_10m', ci);
       return v === null ? null : v / 3.6;
     })(),
     visibilityKm: visibilityFromAod(aodNow, humidity === null ? null : humidity / 100),
@@ -479,22 +520,29 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   const modelPoints = {};
   for (const model of MODELS) {
     let anyCloud = false;
+    let missingPoints = 0;
     const pts = points.map((p) => {
       const idx = p.sample === site ? timeIndex : gmtIndex(p.sample, whenUtc);
       const cl = idx >= 0 ? valueAt(p.sample, 'cloud_cover_low', model, idx) : null;
       const cm = idx >= 0 ? valueAt(p.sample, 'cloud_cover_mid', model, idx) : null;
       const ch = idx >= 0 ? valueAt(p.sample, 'cloud_cover_high', model, idx) : null;
       if (cl !== null || cm !== null || ch !== null) anyCloud = true;
+      // 缺测点不能静默当 0（无云透光）：缺的层按满云保守代入，并标记降级提示。
+      const degraded = cl === null || cm === null || ch === null;
+      if (degraded) missingPoints += 1;
+      const pct = (v) => Math.max(0, Math.min(1, (v ?? 100) / 100));
       return {
         distanceKm: p.distanceKm,
-        cloudLow: Math.max(0, Math.min(1, (cl ?? 0) / 100)),
-        cloudMid: Math.max(0, Math.min(1, (cm ?? 0) / 100)),
-        cloudHigh: Math.max(0, Math.min(1, (ch ?? 0) / 100)),
+        cloudLow: pct(cl),
+        cloudMid: pct(cm),
+        cloudHigh: pct(ch),
         precipitationMm: (idx >= 0 ? valueAt(p.sample, 'precipitation', model, idx) : null) ?? 0,
+        degraded,
       };
     });
     modelPoints[model] = anyCloud ? pts : null;
     if (!anyCloud) warnings.push(`${MODEL_LABELS[model]} 未返回可用的光路云量`);
+    else if (missingPoints > 0) warnings.push(`${MODEL_LABELS[model]} 有 ${missingPoints} 个光路点云量缺测，已按满云保守估计`);
   }
 
   return {

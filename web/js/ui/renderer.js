@@ -31,14 +31,15 @@ function weatherText(code) {
   return map[code] ?? '—';
 }
 
-/** AQI → 等级。 */
+/** AQI → 等级（美国 EPA 0–500 分档，对应接口 us_aqi）。 */
 function aqiLevel(v) {
   if (v == null) return null;
-  if (v <= 20) return { text: '优', cls: 'good' };
-  if (v <= 40) return { text: '良', cls: 'good' };
-  if (v <= 60) return { text: '中等', cls: 'warn' };
-  if (v <= 80) return { text: '较差', cls: 'warn' };
-  return { text: '差', cls: 'bad' };
+  if (v <= 50) return { text: '优', cls: 'good' };
+  if (v <= 100) return { text: '良', cls: 'good' };
+  if (v <= 150) return { text: '轻度污染', cls: 'warn' };
+  if (v <= 200) return { text: '中度污染', cls: 'warn' };
+  if (v <= 300) return { text: '重度污染', cls: 'bad' };
+  return { text: '严重污染', cls: 'bad' };
 }
 
 /** 按 UTC 偏移把 Date 格式化成 HH:mm（不依赖浏览器时区）。 */

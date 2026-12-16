@@ -1045,7 +1045,7 @@ export const SLOTS = [
 
 - 公开仓库不含本地路径、用户名、密钥或任何个人数据：`.gitignore` 排除 `.env`、`*key*.json`、`*secret*`、`cdsapirc`、`_probe/`、`node_modules/`、`tests/e2e/verify/`、`tests/e2e/baseline/`、`tests/e2e/smoke/`、`plans/`、`reports/`、`PROGRESS.md`、`ISSUES.md`、`HANDOFF*.md`。
 - `reports/` 与 `plans/` 不入库；过程文档（`PROGRESS.md`、`ISSUES.md`）已删除。
-- 早期提交 `3e5b292` 曾加入 `.github/workflows/privacy-scan.yml`（push/PR 扫绝对路径、用户名、手机号、邮箱）；当前 main 分支的 `473df50`（feat: initial release，历史重写后的首个提交）只包含 `.github/workflows/ci.yml` 一个工作流，隐私扫描工作流已不在仓库内。隐私检查改为提交前手动执行（例如 `git ls-files | xargs grep -InE "G:\\\\|C:\\\\\\\\Users|/home/"`）。
+- 早期提交 `3e5b292` 曾加入 `.github/workflows/privacy-scan.yml`（push/PR 扫绝对路径、用户名、手机号、邮箱）；当前 main 分支的 `473df50`（feat: initial release，历史重写后的首个提交）只包含 `.github/workflows/ci.yml` 一个工作流，隐私扫描工作流已不在仓库内。隐私检查改为提交前手动执行（例如 `git ls-files | xargs grep -InE "[A-Za-z]:\\|/home/"`）。
 - 审计报告（`afterglow_bug_audit.md`）只作为本地参考，不在仓库内。
 
 ---
@@ -1350,7 +1350,7 @@ afterglow/
 2. 改物理/算法：同时改 `web/js/core/` 与 `src/afterglow/` 对应模块，**保持逐式一致**；跑 `python scripts/validate_astro.py` 与双端对拍，1013 项必须全过。
 3. 改数据/服务：跑 `node tests/parity/entry_alignment.mjs`，确认四时段仍共用一份数据包、入口仍可达四个 core 模块。
 4. 改 UI/样式：`node tests/e2e/serve.mjs` 起 8765，跑 `ten_features.mjs` 与 `audit_layout.mjs`；改动本地 JS/CSS 引用后跑 `node scripts/stamp_assets.mjs` 写版本戳（CI 用 `--check` 校验）。
-5. 提交前隐私自检：`git ls-files | xargs grep -InE "G:\\\\|C:\\\\Users|/home/|18412"` 应无命中；不要把 `reports/`、`plans/`、`PROGRESS.md`、`ISSUES.md` 或测试截图目录加进提交。
+5. 提交前隐私自检：`git ls-files | xargs grep -InE "[A-Za-z]:\\|/home/"` 应无命中；不要把 `reports/`、`plans/`、`PROGRESS.md`、`ISSUES.md` 或测试截图目录加进提交。
 
 ### 代码约定
 
