@@ -1,6 +1,8 @@
 /**
- * 三模型独立评分、分歧度与防骗白话诊断。
+ * 观赏指数、数据可信度与白话诊断。
  *
+ * 生产界面使用单一主数据源评估 `buildAssessment()`；下面保留的
+ * `buildConsensus()` 仅用于 Python/JS 同源对拍的旧研究路径，界面不再调用。
  * 与 Python `src/afterglow/physics/consensus.py` **逐字等价**。
  *
  * 设计原则
@@ -35,7 +37,7 @@ export const CONFIDENCE_MEDIUM_MAX = 28.0;
 
 /** 万里无云时火烧云得分上限。严格低于 20。
  *  单一来源（B6）：从 raymarch.js 导入，不再重复定义。 */
-import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612170216';
+import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612170308';
 export { CLEAR_SKY_SCORE_CAP };
 
 /** 地形遮挡仰角超过此值必须输出诊断文案。 */
@@ -408,3 +410,215 @@ export function sunriseAdvanceMinutes(horizonAlphaDeg, latitudeDeg, sunAzimuthDe
   if (rate <= 1e-6) return 0.0;
   return horizonAlphaDeg / rate;
 }
+
+// ============================================================================
+// 单一数据源评估（生产界面用）
+// ============================================================================
+
+const CONFIDENCE_LABELS = {
+  high: '数据完整',
+  medium: '数据一般',
+  low: '数据有限',
+  unknown: '数据不足',
+};
+
+export function confidenceLabel(level) {
+  return CONFIDENCE_LABELS[level] || CONFIDENCE_LABELS.unknown;
+}
+
+/**
+ * 数据可信度只由可核查的数据完整性、预报时效与数据源状态决定，
+ * 不冒充统计校准后的概率，也不使用未验证的模型分歧。
+ *
+ * @param {Object} opts
+ * @param {number} [opts.cloudCoverage] 0~1，光路点云量覆盖率
+ * @param {number} [opts.missingPoints] 缺测光路点数
+ * @param {string} [opts.aodSource] 'cams' | 'fallback'
+ * @param {boolean} [opts.terrainAvailable]
+ * @param {boolean} [opts.isBackup] 是否使用了备用数据源
+ * @param {number} [opts.leadHours] 预报提前小时数
+ */
+export function evaluateDataConfidence(opts = {}) {
+  const {
+    cloudCoverage = 1,
+    missingPoints = 0,
+    aodSource = 'cams',
+    terrainAvailable = true,
+    isBackup = false,
+    leadHours = 12,
+  } = opts;
+  let pts = 100;
+  const reasons = [];
+  if (cloudCoverage < 0.999 || missingPoints > 0) {
+    const miss = missingPoints || Math.round((1 - cloudCoverage) * 10);
+    pts -= Math.min(45, Math.max(12, miss * 15));
+    reasons.push(`有 ${miss} 个光路点云量缺测，已按满云保守估计`);
+  }
+  if (aodSource !== 'cams') {
+    pts -= 15;
+    reasons.push('气溶胶数据缺测，当前按典型 AOD 0.15 估算');
+  }
+  if (terrainAvailable === false) {
+    pts -= 10;
+    reasons.push('地形高程缺测，地平线遮挡按平地估算');
+  }
+  if (isBackup) {
+    pts -= 20;
+    reasons.push('ECMWF 主数据源不可用，本结果全部来自备用 GFS');
+  }
+  if (Number.isFinite(leadHours)) {
+    if (leadHours > 42) {
+      pts -= 25;
+      reasons.push(`预报提前约 ${Math.round(leadHours)} 小时，不确定性明显增大`);
+    } else if (leadHours > 24) {
+      pts -= 15;
+      reasons.push(`预报提前约 ${Math.round(leadHours)} 小时，不确定性增大`);
+    } else if (leadHours > 12) {
+      pts -= 6;
+      reasons.push(`预报提前约 ${Math.round(leadHours)} 小时`);
+    }
+  }
+  pts = Math.max(0, Math.min(100, pts));
+  const level = pts >= 95 ? 'high' : pts >= 70 ? 'medium' : 'low';
+  return { level, label: CONFIDENCE_LABELS[level], score: pts, reasons };
+}
+
+function verdictSingle(score, confidence, isClear, blocked) {
+  if (score === null || score === undefined) return '数据不足，无法判断';
+  if (isClear) return '晴空微霞，没有火烧云';
+  if (score >= 75) {
+    return confidence === 'low'
+      ? '观赏条件不错，但数据不完整，出门前先看卫星云图'
+      : '值得蹲守，云和光都配合';
+  }
+  if (score >= 55) {
+    return confidence === 'low'
+      ? '有希望，但数据不完整，出发前先看云图'
+      : '值得去看看';
+  }
+  if (score >= 35) {
+    return blocked ? '云层挡了一部分，有缝隙可以碰碰运气' : '一般，顺路可以看，专程跑要斟酌';
+  }
+  if (score >= 20) {
+    return blocked ? '红光被挡了大半，别专程跑，顺路看一眼就行' : '希望不大，只有很窄的窗口';
+  }
+  return '希望很小，不建议专程出门';
+}
+
+/**
+ * 把单个数据源的光路结果包装成界面需要的时段结论。
+ * 不混入其他模型，不生成“共识/极差”这类误导性指标。
+ */
+export function buildAssessment(outcome, opts = {}) {
+  const {
+    terrainAlphaDeg = 0.0,
+    terrainDistanceKm = null,
+    visibilityM = null,
+    fogRisk = false,
+    sunriseAdvanceMin = null,
+    eventKind = 'sunset',
+    aodSource = 'cams',
+    leadHours = 12,
+    dataQuality = {},
+    isBackup = false,
+    sourceLabel = '',
+  } = opts;
+
+  const usable = isOk(outcome);
+  if (!usable) {
+    return {
+      score: null,
+      vividness: null,
+      confidence: 'unknown',
+      confidenceLabel: CONFIDENCE_LABELS.unknown,
+      confidenceReasons: [outcome?.error || '当前数据源没有返回可评分的云量'],
+      spreadPoints: 0,
+      stdPoints: 0,
+      models: outcome ? [{
+        model: outcome.model, label: labelOf(outcome), weight: 1,
+        score: null, vividness: null, transmittance: null, canvas: null,
+        isClearSky: false, blockedReason: '', blockingDistanceKm: null,
+        horizonAlphaDeg: 0, peakTime: '', glowColor: '',
+        error: outcome.error || '未返回可评分数据',
+      }] : [],
+      verdict: '数据不足，无法判断',
+      diagnosis: [outcome?.error || '当前数据源没有返回可评分数据'],
+      isClearSky: false,
+      skyType: '',
+    };
+  }
+
+  const { level, label, score: dataScore, reasons } = evaluateDataConfidence({
+    cloudCoverage: dataQuality.cloudCoverage ?? 1,
+    missingPoints: dataQuality.missingPoints ?? 0,
+    aodSource,
+    terrainAvailable: dataQuality.terrainAvailable ?? true,
+    isBackup: isBackup || !!dataQuality.isBackup,
+    leadHours,
+  });
+  let finalScore = outcome.score;
+  if (outcome.isClearSky) finalScore = Math.min(finalScore, CLEAR_SKY_SCORE_CAP);
+
+  const lines = [];
+  if (outcome.blockedReason) lines.push(outcome.blockedReason);
+  const side = eventKind === 'sunrise' ? '东侧' : '西侧';
+  const eventWord = eventKind === 'sunrise' ? '日出' : '日落';
+  if (terrainAlphaDeg >= TERRAIN_DIAGNOSIS_MIN_DEG) {
+    const dTxt = terrainDistanceKm ? `${terrainDistanceKm.toFixed(0)} km 处` : '太阳方向';
+    const advVerb = eventKind === 'sunrise' ? '推迟' : '提前';
+    const adv = sunriseAdvanceMin && sunriseAdvanceMin > 0.5
+      ? `，实际见${eventWord}比平地${advVerb}约 ${fmt0(sunriseAdvanceMin)} 分钟` : '';
+    lines.push(`${side}地形遮挡约 ${terrainAlphaDeg.toFixed(1)}°（${dTxt}），贴地燃烧窗口被压缩${adv}`);
+  } else if (terrainAlphaDeg > 0.05) {
+    const dTxt = terrainDistanceKm ? `${terrainDistanceKm.toFixed(0)} km 处` : '太阳方向';
+    lines.push(`太阳方向 ${dTxt}有轻微山体遮挡约 ${terrainAlphaDeg.toFixed(2)}°，影响有限`);
+  }
+  if (fogRisk && visibilityM !== null && visibilityM !== undefined) {
+    lines.push(`当前能见度约 ${fmt0(visibilityM)} m，局地雾或低云会让霞光偏灰`);
+  }
+  if (outcome.isClearSky) {
+    lines.push('本地中高云总和不足 8%，没有可受光的画布云，今天没有火烧云但有干净的粉紫天际线');
+  }
+  // 数据降级原因放在诊断里，不只藏在数据面板
+  for (const r of reasons) {
+    if (lines.length >= 4) break;
+    if (r.includes('气溶胶') || r.includes('备用') || r.includes('缺测') || r.includes('提前')) lines.push(r);
+  }
+  if (lines.length === 0 && finalScore !== null && finalScore !== undefined) {
+    const t = Number.isFinite(outcome.transmittance) ? `${(outcome.transmittance * 100).toFixed(0)}%` : '—';
+    const c = Number.isFinite(outcome.canvas) ? `${(outcome.canvas * 100).toFixed(0)}%` : '—';
+    lines.push(`观赏指数 ${fmt0(finalScore)}：光路平均透射 ${t}，本地可受光云量 ${c}`);
+  }
+
+  return {
+    score: finalScore,
+    vividness: outcome.vividness,
+    confidence: level,
+    confidenceLabel: label,
+    confidenceReasons: reasons,
+    dataConfidence: dataScore,
+    spreadPoints: 0,
+    stdPoints: 0,
+    models: [{
+      model: outcome.model,
+      label: sourceLabel || labelOf(outcome),
+      weight: 1,
+      score: finalScore,
+      vividness: outcome.vividness,
+      transmittance: outcome.transmittance,
+      canvas: outcome.canvas,
+      isClearSky: outcome.isClearSky,
+      blockedReason: outcome.blockedReason,
+      blockingDistanceKm: outcome.blockingDistanceKm,
+      horizonAlphaDeg: outcome.horizonAlphaDeg,
+      peakTime: outcome.peakTime,
+      glowColor: outcome.glowColor,
+      error: '',
+    }],
+    verdict: verdictSingle(finalScore, level, outcome.isClearSky, !!outcome.blockedReason),
+    diagnosis: lines.slice(0, 4),
+    isClearSky: outcome.isClearSky,
+    skyType: outcome.isClearSky ? '晴空微霞 / 维纳斯带' : '',
+  };
+}
+

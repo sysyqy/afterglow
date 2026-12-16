@@ -1,6 +1,6 @@
 # afterglow 算法参考
 
-本文是 [README](../README.md) 的算法配套参考：逐个模块给出函数签名、公式推导、常量表与实测数值，覆盖太阳位置、大气光学、400 km 球面光路、三模型共识、数据层与三维星空。所有数字来自当前代码与测试输出（2026-12）。
+本文是 [README](../README.md) 的算法配套参考：逐个模块给出函数签名、公式推导、常量表与实测数值，覆盖太阳位置、大气光学、400 km 球面光路、单主数据源启发式评估与数据可信度、数据层与三维星空。所有数字来自当前代码与测试输出（2026-12）。
 
 > 约定：角度单位「度」除非另行标注；距离单位 km；时间在内部一律 UTC，展示层才按 `utcOffsetHours` 平移。
 
@@ -35,10 +35,11 @@ core/raymarch.js
 
 core/scoring.js
   ├─ modelOutcome(model, fields)
-  ├─ blendScore(outcomes) → {score, vividness}
-  ├─ confidenceLevel(scores) → {level, spread, std}
-  ├─ buildConsensus(outcomes, opts) → {score, vividness, confidence, spreadPoints, stdPoints,
-  │                                       models, verdict, diagnosis, isClearSky, skyType}
+  ├─ evaluateDataConfidence(opts) → {level, label, score, reasons}
+  ├─ buildAssessment(outcome, opts) → {score, vividness, confidence, confidenceLabel,
+  │                                     confidenceReasons, verdict, diagnosis, isClearSky, skyType}
+  ├─ verdictSingle(score, confidence, isClear, blocked)
+  ├─ blendScore / buildConsensus（旧研究路径，页面不调用）
   └─ sunriseAdvanceMinutes(horizonAlphaDeg, latitudeDeg, sunAzimuthDeg)
 ```
 
@@ -389,49 +390,58 @@ rgb = c·k
 
 ---
 
-## 4. 共识与诊断（`scoring.js` / `physics/consensus.py`）
+## 4. 单主源评估与数据可信度（`scoring.js`）
 
-### 4.1 模型权重
+### 4.1 单主数据源
 
-`DEFAULT_WEIGHTS = { ecmwf_ifs025: 0.45, icon_seamless: 0.30, gfs_seamless: 0.25 }`。
+界面只评估一个预报源：Open-Meteo 的 `ecmwf_ifs025`。主源请求失败、超时、限流或缺字段时，才单独请求备用源 `gfs_seamless`，整个站点 bundle 记录 `sourceModel / isBackup / primaryFailure`。不在两个源之间做加权平均，也不把备用源数值混入主源结果。
 
-`blendScore(outcomes)`：过滤 `score !== null && !error`；`wsum = Σw`；`score = Σ(w·score)/wsum`；`vividness` 只对非 null 的模型按权重归一化。权重和为 0 时等权。
+`buildConsensus()` 仅保留给旧研究脚本与 Python/JS 对拍，网页渲染不调用。旧权重 `{ ecmwf_ifs025: 0.45, icon_seamless: 0.30, gfs_seamless: 0.25 }` 不再进入产品结果。
 
-### 4.2 置信度
+### 4.2 观赏指数（0–100 启发式）
 
-少于 2 个模型 → `unknown`；极差 `spread ≤ 15` → `high`；`≤ 28` → `medium`；否则 `low`。同时算总体标准差 `std = sqrt(Σ(s−mean)²/n)`。
+观赏指数由 `core/raymarch.js` 的 `raymarchScore()` 给出：把 400 km 光路上 7 个采样点的低/中/高云与光路透射率合成为 0–100 的整数。它衡量“云和光配合得好不好”，没有用历史照片做过统计校准，不解释为出现概率。旧的 `blendScore` 权重平均只保留在研究代码中。
 
-### 4.3 晴空与封顶
-
-`skyType`：全部可用模型 `isClearSky` → `isClear = true`、`skyType = '晴空微霞 / 维纳斯带'`；部分为真 → `split = true`；全假 → 正常。封顶只在**全部**模型晴空时生效：`finalScore = min(score, 15)`。
-
-### 4.4 verdict 表
+`verdictSingle(score, confidence, isClear, blocked)` 按以下顺序给出结论：
 
 | 条件 | 结论 |
 |---|---|
 | `score === null` | 数据不足，无法判断 |
 | `isClear` | 晴空微霞，没有火烧云 |
-| `score ≥ 75 && confidence === 'low'` | 有机会烧起来，但三套模型分歧大，出门前看一眼卫星云图 |
 | `score ≥ 75` | 值得蹲守，云和光都配合 |
-| `score ≥ 55 && confidence === 'low'` | 有希望，模型意见不一，出发前先看云图 |
 | `score ≥ 55` | 值得去看看 |
 | `score ≥ 35 && blocked` | 云层挡了一部分，有缝隙可以碰碰运气 |
 | `score ≥ 35` | 一般，顺路可以看，专程跑要斟酌 |
 | `score ≥ 20 && blocked` | 红光被挡了大半，别专程跑，顺路看一眼就行 |
 | `score ≥ 20` | 希望不大，只有很窄的窗口 |
-| `confidence === 'low'` | 按模型数据看希望很小，别白跑 |
 | 其他 | 希望很小，不建议专程出门 |
 
-### 4.5 diagnosis 优先级
+晴空判定：当前源 `isClearSky` 为真时 `isClear = true`、`skyType = '晴空微霞 / 维纳斯带'`，指数封顶 `min(score, 15)`。
 
-1. 挡光（取透射率最低的模型文案）
-2. 分歧（low：点名三家分数 + 卫星云图建议；medium：极差）
-3. 地形（≥ 1.0°：东/西侧、遮挡距离、提前/推迟分钟；0.05–1.0°：轻微）
-4. 雾霾（`fogRisk && gfsVisibilityM != null`：能见度 < 3000 m）
-5. 万里无云（本地中高云 < 8%）
-6. 模型缺失（点名）
-7. 兜底
-8. 晴空分歧 `unshift` 到最前，再截断 3 条
+### 4.3 数据可信度 `evaluateDataConfidence(opts)`
+
+数据可信度从 100 分起扣，只依据可核查的数据状态，不冒充预测准确率：
+
+| 条件 | 扣分 | 界面说明 |
+|---|---|---|
+| 光路云量缺测（`cloudCoverage < 0.999` 或 `missingPoints > 0`） | `min(45, max(12, miss × 15))` | 有 N 个光路点云量缺测，已按满云保守估计 |
+| AOD 不是来自 CAMS（`aodSource !== 'cams'`） | 15 | 气溶胶数据缺测，当前按典型 AOD 0.15 估算 |
+| 地形高程缺测 | 10 | 地形高程缺测，地平线遮挡按平地估算 |
+| 使用备用源 GFS | 20 | ECMWF 主数据源不可用，本结果全部来自备用 GFS |
+| 预报提前 `> 42 h` / `> 24 h` / `> 12 h` | 25 / 15 / 6 | 预报提前约 N 小时 |
+
+扣分夹在 0–100。阈值：`≥ 95` 为 `high`（数据完整），`≥ 70` 为 `medium`（数据一般），其余为 `low`（数据有限 / 数据不足）。`confidenceReasons` 列出所有触发的降级原因，页面在置信度标签的 `title` 与数据区展示。
+
+### 4.4 diagnosis 优先级
+
+`buildAssessment(outcome, opts)` 按顺序检查，最多保留 4 条：
+
+1. 挡光（`blockedReason`，来自光路透射率最低与被遮云层）
+2. 地形（`terrainAlphaDeg ≥ 1.0°` 报东/西侧、距离与提前/推迟分钟；`0.05–1.0°` 报轻微遮挡）
+3. 雾霾（`fogRisk && visibilityM < 3000`）
+4. 缺测与降级（`confidenceReasons`：云量缺测、AOD 估算、地形缺测、备用源、提前时效）
+5. 万里无云（晴空且本地中高云 < 8%）
+6. 兜底说明（当地可受光云量与光路透射率）
 
 `sunriseAdvanceMinutes(alpha, lat, az)`：`rate = 0.25·cos(lat)·|sin(az)|`，`minutes = alpha / rate`。实测：3° / 30.5728°N / 242.8° → 15.67 min；1° / 23.1065°N / 245.152° → 4.79 min；2° / 60°N / 270° → 16.00 min。
 
@@ -441,16 +451,16 @@ rgb = c·k
 
 ### 5.1 请求
 
-观测点与光路按模型拆分，共 3 × 2 + 2 = 8 个独立请求；任何单个模型超时或限流只丢弃该模型，其余模型继续完成光路与评分。
+单个站点先只请求主源 ECMWF（观测点 1 次 + 光路远点 1 次），再并行请求地形与 AOD；主源失败才额外发起 GFS 的 2 次请求。相比旧版三模型并发 6 个预报请求，首屏请求数减半。
 
 | 请求 | 端点 | 数量 | 关键参数 |
 |---|---|---|---|
-| 观测点（单模型） | `api.open-meteo.com/v1/forecast` | 3 | `timezone=auto`, `forecast_days=3`, `current=temperature_2m,relative_humidity_2m,wind_speed_10m`, 10 个 hourly 变量，`models=<单模型>` |
-| 光路远点（单模型） | 同上（多坐标） | 3 | 2 个方位 × 6 个远点 = 12 个坐标，`timezone=GMT`, `forecast_days=3`, `cloud_cover_low/mid/high` 与 `precipitation`, `models=<单模型>` |
-| 地形 | `api.open-meteo.com/v1/elevation` | 1 | 观测点 + 2 个方位 × 11 个地形点 = 23 个坐标 |
-| AOD | `air-quality-api.open-meteo.com/v1/air-quality` | 1 | `timezone=GMT`, `forecast_days=3`, `aerosol_optical_depth,pm2_5,european_aqi,us_aqi` |
+| 观测点 | `api.open-meteo.com/v1/forecast` | 1（主源失败时 +1） | `timezone=auto`, `forecast_days=3`, `current=temperature_2m,relative_humidity_2m,wind_speed_10m`, 10 个 hourly 变量，`models=ecmwf_ifs025`（备用 `gfs_seamless`） |
+| 光路远点 | 同上（多坐标） | 1（主源失败时 +1） | 2 个方位 × 6 个远点 = 12 个坐标，`timezone=GMT`, `forecast_days=3`, `cloud_cover_low/mid/high` 与 `precipitation`, `models=<同源>` |
+| 地形 | `api.open-meteo.com/v1/elevation` | 1 | 观测点 + 2 个方位 × 11 个地形点 = 23 个坐标（Copernicus DEM GLO-90，约 90 m） |
+| AOD | `air-quality-api.open-meteo.com/v1/air-quality` | 1 | `timezone=GMT`, `forecast_days=3`, `aerosol_optical_depth,pm2_5,european_aqi,us_aqi`（CAMS 全球约 0.4° / 45 km） |
 
-超时：普通 10 s，单模型 7 s，AOD 最长 5 s，Capabilities 25 s，Nominatim 3.5 s，Photon 5 s；429 退避 1.5 s 重试一次。`Promise.allSettled` 合并三模型，返回 `availableModels / failedModels`，全部失败才抛错；界面据此显示「2/3 模型在线」并列出失败模型原因。`AOD_FIRST_PAINT_MS = 1200`，未返回时先按缺省值出分，到位后静默补算。缓存 TTL 20 分钟，SWR 最长旧缓存 24 小时，localStorage 最多 5 条（key `afterglow.site-cache.v2`）；`aodPending` 的缓存不直接复用，新鲜期的完整缓存直接返回，离线时跳过后台刷新。
+超时：普通 10 s，单源预报 7 s，AOD 最长 5 s，Capabilities 25 s，Nominatim 3.5 s，Photon 5 s；429 退避 1.5 s 重试一次。主源失败后独立请求备用源，两源都失败才抛错，错误文案写“主数据源 ECMWF 与备用 GFS 都没有返回可用数据”。`AOD_FIRST_PAINT_MS = 1200`，AOD 未返回时先按典型值 0.15 出分并标 `aodPending`，到位后通过 `applyRebuilt()` 静默重算并 toast 提示。缓存 TTL 20 分钟，SWR 最长旧缓存 24 小时，localStorage 最多 5 条，key `afterglow.site-cache.v3`；命中旧缓存时返回 `refreshPromise`，界面在后台拉取新数据后自动替换。手动刷新通过 `loadSite({ soft: true, force: true })` 跳过缓存并保留当前面板，失败时保留旧结果并提示。
 
 ### 5.2 时区索引
 
@@ -460,7 +470,9 @@ rgb = c·k
 
 ### 5.3 `deriveSite` 字段
 
-返回 `{latitude, longitude, utcOffsetHours, timeIndex, elevationM, originElevationM, horizonDeg, dipDeg, blockingDistanceKm, aod, aodSource, aodPending, pressureHpa, climate, modelPoints, warnings, fromCache}`。
+返回 `{latitude, longitude, utcOffsetHours, timeIndex, elevationM, originElevationM, horizonDeg, dipDeg, blockingDistanceKm, aod, aodSource, aodPending, pressureHpa, climate, modelPoints, warnings, fromCache, sourceModel, sourceLabel, sourceShortLabel, sourceResolution, isBackup, primaryFailure, terrainAvailable, dataQuality, fetchedAt, refreshPromise}`。
+
+`dataQuality` 包含 `{cloudCoverage, missingPoints, totalPoints, aodAvailable, terrainAvailable, isBackup}`；`modelPoints` 只含当前数据源的点位。能见度优先用模型自身 `visibility`，缺失时由 `visibilityFromAod(aod, rh)` 估算并记录 `visibilitySource`。AOD 未到或缺失时 `warnings` 明示按典型值 0.15 估算。
 
 ### 5.4 地形与俯角
 
@@ -475,19 +487,20 @@ horizonDeg = max(dipDeg, max_i alpha_i)
 
 ### 5.5 四时段
 
-`SLOTS = todaySunrise / todaySunset / tomorrowSunrise / tomorrowSunset`。`fetchAllSlots`：粗估时区 → 两个方位角（缺省 `[115, 245]`）→ 一次 `fetchSiteBundle` → 真实时区重算四时段 → 各取圆周差最小的采样方位角 → `deriveSite`。
+`SLOTS = todaySunrise / todaySunset / tomorrowSunrise / tomorrowSunset`。`fetchAllSlots`：粗估时区 → 两个方位角（缺省 `[115, 245]`）→ 一次 `fetchSiteBundle` → 真实时区重算四时段 → 各取圆周差最小的采样方位角 → `deriveSite`。`deriveAllSlots` 只对当前 `sourceModel` 跑 `raymarch` 与 `buildAssessment`，并记录 `nowMs`、`leadHours = (slotTime − nowMs)/3600000`。
 
 ---
 
 ## 6. 地图、天色与星空
 
-- **地图引擎**：MapLibre GL JS 6.22.0 本地托管于 `web/vendor/maplibre/`（`maplibre-gl.mjs` + `maplibre-gl-worker.mjs` + CSS），不依赖外部 CDN；`setProjection({type:'globe'})`，初始中心 `[105, 20]`、zoom 1.6，`minZoom 0.5`、`maxZoom 18`，俯仰上限 52°。
+- **地图引擎**：MapLibre GL JS 6.22.0 本地托管于 `web/vendor/maplibre/`（`maplibre-gl.mjs` + `maplibre-gl-worker.mjs` + CSS），不依赖外部 CDN；`setProjection({type:'globe'})`，初始中心 `[105, 20]`、zoom 1.6，`minZoom 0.5`、`maxZoom 18`，俯仰上限 52°。地图左下角提供放大、缩小、全屏三个按钮；`--panel-inset` 随面板折叠/展开同步更新控件位置。
 - **底图**：Esri World Imagery 卫星影像 `maxzoom 18`；OpenFreeMap 矢量地名/边界；中文名优先 `name:zh`，按 `/`、`;`、`·` 取首段并用内置对照表补译，过滤 `maritime=1` 海上边界。底图风格支持 `satellite / dark / terrain`，只改影像瓦片与栅格调色。
 - **大气边缘**：`setSky` 的 `sky-color` 透明（`rgba(6,11,24,0)`），`horizon-color` 浅色 `rgba(126,178,245,0.20)` / 深色 `rgba(92,154,255,0.26)`，`fog-color` 0.04–0.05，`atmosphere-blend` 随 zoom `0→0.15, 4→0.07, 7→0.02, 9→0`，不把背景星空遮成暗色黑圈。
 - **昼夜明暗**：`web/js/map/night-overlay.js` 在 1024×512 等距柱状 Canvas 上逐像素计算 `sin h = sin φ sin δ + cos φ cos δ cos(λ − λ_s)`，用 2048 档太阳高度角 LUT 生成带民用暮光暖带与紫带的连续夜半球，作为 MapLibre `type:'canvas'` 的全球 CanvasSource 叠加，直射点变化超过 0.002° 时重绘（`play()` 触发上传，80 ms 后 `pause()`），无瓦片协议、无 15 分钟定时器。
 - **射线**：`setRay(lat, lon, az, 400)` 沿大圆生成 64 段折线，`RAY_MIN_ZOOM = 9`，线 `#FF8A3D`，虚线 `[2,2]`。
 - **卫星云图**：GIBS WMTS Band 13 Clean Infrared，Himawari-9 / GOES-East / GOES-West 按经度择一，`z ≤ 6`、`latLimit = 76°`、默认透明度 0.62；Capabilities 缓存 30 分钟，成像时刻生成最近 2 小时 5 帧（30 分钟步长），每 900 ms 循环播放；透明度滑块范围 20%–100%，同时作用于栅格层与欧洲/非洲 Open-Meteo 5×5 云量格点兜底层。欧洲与非洲无静止卫星层时显示明确说明，不请求空瓦片。
 - **连续天色**：`tintAt(h, surface)` 在 8 个锚点（`h = -18, -12, -6, -3, 0, 4, 10, 30`）上对 `accent / bgStart / bgEnd / glow` 各通道做单调三次 Hermite（PCHIP）插值，写出 `--tint-accent / --tint-bg-start / --tint-bg-end / --tint-glow` 四个 CSS 注册变量；`--accent / --glow / --accent-soft` 为别名，由 `tint.css` 的 `@property` 过渡负责平滑。
+- **主题**：`theme.js` 的 `skyMode` 有 `auto / light / dark` 三档，`auto` 用 `matchMedia('(prefers-color-scheme: dark)')` 跟随系统并在 `change` 时切换；手动选择写入 localStorage 并优先于系统。浅色模式写 `data-surface="light"`，地图与面板使用中性冷白，不叠粉色；深色模式 `data-surface="dark"` 保持深空背景。地图 Canvas 强制深空兜底，避免浅色出现灰白“蛋壳底”。`controller.js` 的 `setSurface()` 在地图上按表面切换栅格调色/边界对比度。
 - **WebGL 星空**：固定种子程序化星表 5600 颗（星等累积分布 `N(<m) ∝ 10^(0.5m)`）、约 1.8 万银河微粒、3000 银心暖光粒子与 4000 暗尘粒子；片元着色器再用视线基向量计算银道面（北银极 J2000）的宽冷银河带、银心暖亮与双层暗尘带。顶点着色器用银道坐标旋转矩阵与 MapLibre 真实相机经纬度、缩放、俯仰、方位、垂直 FOV、主点 `centerPx()` 做球面透视投影，逐帧跟随拖动/缩放，无等距方位鱼眼、无松手重建。`zoom ≥ 10` 或浅色主题隐藏星空与流星并停止渲染。
 - **流星**：`web/js/map/meteor.js` 独立 2D Canvas，仅深色 3D 模式启用；每 2–4 秒随机一轮，72% 为 1–2 颗、19% 为 3–5 颗、7.5% 为 6–10 颗、1.5% 为 11–18 颗，随机起点、方向、长度与寿命，空闲时清空画布并停止 rAF。
 - **月球**：Meeus 第 47 章截断级数（表 47.A/47.B 各前 60 项 + A1/A2/A3 附加项）；`elongation = acos(cos β cos Δλ)`，`illumination = (1 − cos elongation)/2`，`phase = elongation/360`；视差 `asin(R/d)`；折射 Sæmundsson；亮面朝向太阳屏幕方向，终结线椭圆半轴 `R·|cos elongation|`。
@@ -523,7 +536,8 @@ node tests/parity/run_js.mjs parity-js.json
 python tests/parity/run_py.py parity-js.json
 node tests/parity/entry_alignment.mjs
 node scripts/stamp_assets.mjs --check
+node tests/unit_assessment.mjs
 cd tests && npm test
 ```
 
-2026-12-16 实测：天文自检 23 项全过、Python/JS 对拍 1021 项全过、入口对齐 28 项全过、资源版本戳校验通过。
+2026-12-17 实测：天文自检 23 项全过、Python/JS 对拍 1021 项全过、入口对齐 28 项全过、单源评估与可信度单测 9 项全过、资源版本戳校验通过。

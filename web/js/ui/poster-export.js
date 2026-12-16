@@ -14,7 +14,7 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, rayHeightKm, litCloudBaseHeight,
-} from '../core/raymarch.js?v=202612170216';
+} from '../core/raymarch.js?v=202612170308';
 
 /** 站点署名默认值。 */
 export const DEFAULT_AUTHOR = 'Afterglow · sysyqy.github.io/afterglow';
@@ -481,8 +481,8 @@ function drawBrandMark(ctx, x, y, r, color) {
 /** 背景：晚霞渐变。 */
 function paintSunsetBackground(ctx, w, h, glowHex) {
   const glow = hexToRgb(glowHex) || [217, 119, 87];
-  const top = [30, 26, 52];
-  const mid = mixRgb([74, 58, 96], glow, 0.35);
+  const top = [46, 42, 78];
+  const mid = mixRgb([92, 74, 120], glow, 0.35);
   const low = mixRgb(glow, [255, 214, 160], 0.3);
   const g = ctx.createLinearGradient(0, 0, 0, h);
   g.addColorStop(0, rgbStr(top));
@@ -644,7 +644,7 @@ function renderMagazine(ctx, vm, slot, opts) {
   ctx.fillText(scoreTxt, cx, cy + 12);
   ctx.font = `500 22px ${FONT_SANS}`;
   ctx.fillStyle = 'rgba(255,255,255,0.78)';
-  ctx.fillText('综合评分', cx, cy + 54);
+  ctx.fillText('观赏指数 / 100', cx, cy + 54);
   ctx.textAlign = 'left';
 
   // 时间窗卡片
@@ -759,7 +759,7 @@ function renderAstronomy(ctx, vm, slot, opts) {
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(196,192,180,0.7)';
   ctx.font = `500 22px ${FONT_SANS}`;
-  ctx.fillText('综合评分', W - M, 248);
+  ctx.fillText('观赏指数 / 100', W - M, 248);
   ctx.fillStyle = glow;
   ctx.font = `700 120px ${FONT_SANS}`;
   ctx.fillText(slot.score == null ? '—' : slot.score.toFixed(0), W - M, 372);
@@ -907,7 +907,7 @@ function renderCinema(ctx, vm, slot, opts) {
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(255,255,255,0.64)';
   ctx.font = `500 22px ${FONT_SANS}`;
-  ctx.fillText('综合评分', W - M, bottomY + 26);
+  ctx.fillText('观赏指数 / 100', W - M, bottomY + 26);
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `700 88px ${FONT_SANS}`;
   ctx.fillText(slot.score == null ? '—' : slot.score.toFixed(0), W - M, bottomY + 112);
@@ -1102,6 +1102,13 @@ export function buildExportJson(vm, slot) {
       score: slot.score,
       verdict: slot.verdict,
       confidence: slot.confidence,
+      confidenceLabel: slot.confidenceLabel || null,
+      confidenceReasons: slot.confidenceReasons || [],
+      sourceModel: slot.sourceModel || null,
+      sourceLabel: slot.sourceLabel || null,
+      isBackup: !!slot.isBackup,
+      dataQuality: slot.dataQuality || null,
+      dataFetchedAt: vm.dataFetchedAt || null,
       elevationDeg: slot.elevationDeg,
       azimuthDeg: slot.azimuthDeg,
       azimuthZh: slot.azimuthZh,

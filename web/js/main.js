@@ -13,20 +13,20 @@
  * 若随后定位成功再无缝切换到「我的位置」。
  */
 
-import { solarPosition } from './core/astro.js?v=202612170216';
-import { createMapController } from './map/controller.js?v=202612170216';
-import { createStarfield } from './map/starfield.js?v=202612170216';
-import { createMeteors } from './map/meteor.js?v=202612170216';
-import { computeSlotsAsync } from './services/compute-client.js?v=202612170216';
-import { reverseGeocode, bindSearch, prefetchSite, takePrefetch, cleanPlaceName } from './services/geocoding.js?v=202612170216';
-import { createSatelliteLayer } from './services/satellite.js?v=202612170216';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612170216';
-import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612170216';
-import { createTheme } from './state/theme.js?v=202612170216';
-import { createSettings } from './state/settings.js?v=202612170216';
-import { createFavorites } from './state/favorites.js?v=202612170216';
-import { createRenderer } from './ui/renderer.js?v=202612170216';
-import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612170216';
+import { solarPosition } from './core/astro.js?v=202612170308';
+import { createMapController } from './map/controller.js?v=202612170308';
+import { createStarfield } from './map/starfield.js?v=202612170308';
+import { createMeteors } from './map/meteor.js?v=202612170308';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612170308';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch, cleanPlaceName } from './services/geocoding.js?v=202612170308';
+import { createSatelliteLayer } from './services/satellite.js?v=202612170308';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612170308';
+import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612170308';
+import { createTheme } from './state/theme.js?v=202612170308';
+import { createSettings } from './state/settings.js?v=202612170308';
+import { createFavorites } from './state/favorites.js?v=202612170308';
+import { createRenderer } from './ui/renderer.js?v=202612170308';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612170308';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -91,6 +91,35 @@ function main() {
       loadSite({ lat, lon, name: resolved?.name || coords });
     },
   });
+
+  // ---------------------------------------------------------------- 地图缩放与全屏
+  const btnZoomIn = $('btn-zoom-in');
+  const btnZoomOut = $('btn-zoom-out');
+  const btnFullscreen = $('btn-fullscreen');
+  btnZoomIn?.addEventListener('click', () => {
+    const m = mapCtrl.map;
+    if (m?.easeTo) m.easeTo({ zoom: Math.min(18, m.getZoom() + 1), duration: 260 });
+  });
+  btnZoomOut?.addEventListener('click', () => {
+    const m = mapCtrl.map;
+    if (m?.easeTo) m.easeTo({ zoom: Math.max(0.5, m.getZoom() - 1), duration: 260 });
+  });
+  const syncFullscreenBtn = () => {
+    const on = !!document.fullscreenElement;
+    btnFullscreen?.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btnFullscreen?.setAttribute('aria-label', on ? '退出全屏' : '全屏显示地图');
+    if (btnFullscreen) btnFullscreen.title = on ? '退出全屏' : '全屏显示地图';
+    setTimeout(() => mapCtrl.invalidate?.(), 120);
+  };
+  btnFullscreen?.addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen?.();
+    } catch {
+      ui.toast('当前浏览器不允许进入全屏');
+    }
+  });
+  document.addEventListener('fullscreenchange', syncFullscreenBtn);
 
   // ---------------------------------------------------------------- 渲染器
   let lastSite = null;
@@ -168,6 +197,7 @@ function main() {
       ui.toast('缓存已清空');
     },
     onCopyLink: () => buildShareUrl(),
+    onRefresh: () => refreshCurrent(),
   });
   ui.renderThemeSeg(theme.getSkyMode?.() ?? settings.get('skyMode') ?? 'sky');
 
@@ -404,7 +434,13 @@ function main() {
    * 递增 token + AbortController：连点时旧请求会被 abort，
    * 且即使旧响应晚到也会因 token 不匹配被丢弃，最后一次点选一定生效。
    */
-  async function loadSite({ lat, lon, name: rawName, zoom, skipFly = false, noPan = false }) {
+  /** 面板刷新按钮：保留当前画面与结论，只重新拉取数据；失败时保留旧结果并提示。 */
+  function refreshCurrent() {
+    if (!lastSite || !vm) return;
+    loadSite({ ...lastSite, soft: true, force: true });
+  }
+
+  async function loadSite({ lat, lon, name: rawName, zoom, skipFly = false, noPan = false, force = false, soft = false }) {
     // 旧缓存里的城市名可能带「简体;繁體」双写，入口统一压成单名，面板标题才不会被挤爆
     const name = cleanPlaceName(rawName) || rawName;
     lastSite = { lat, lon, name, zoom, skipFly, noPan };
@@ -414,12 +450,16 @@ function main() {
     currentCtrl = new AbortController();
     const { signal } = currentCtrl;
 
-    ui.renderLoading(name);
-    mapCtrl.setPoint(lat, lon, undefined, name);
-    // 只在用户主动点选/搜索/收藏时飞一次，带上面板右侧留白；
-    // 开局定位（skipFly）与带坐标直达（skipFly）已由启动流程摆好镜头，不再重复飞。
-    if (!skipFly && !noPan && typeof zoom === 'number') {
-      mapCtrl.flyTo(lat, lon, zoom, mapCtrl.panelInset());
+    if (soft) {
+      ui.setRefreshBusy?.(true);
+    } else {
+      ui.renderLoading(name);
+      mapCtrl.setPoint(lat, lon, undefined, name);
+      // 只在用户主动点选/搜索/收藏时飞一次，带上面板右侧留白；
+      // 开局定位（skipFly）与带坐标直达（skipFly）已由启动流程摆好镜头，不再重复飞。
+      if (!skipFly && !noPan && typeof zoom === 'number') {
+        mapCtrl.flyTo(lat, lon, zoom, mapCtrl.panelInset());
+      }
     }
 
     try {
@@ -431,6 +471,7 @@ function main() {
         longitude: lon,
         now,
         signal,
+        force,
       });
       if (my !== token) return;
 
@@ -444,6 +485,7 @@ function main() {
         ...(await computeSlotsAsync(slotResults, utcOffsetHours)),
         now,
       });
+      if (my !== token) return;
       if (my !== token) return;
       const needPlaceName = !built.name || built.name === '分享机位';
       vm = built;
@@ -490,24 +532,40 @@ function main() {
         }
       }
 
+      // 同一地点在同一 token 下静默换入新数据包（AOD 补全 / 后台刷新完成都会走这里）。
+      const applyRebuilt = async (freshBundle, toastMsg = '') => {
+        if (my !== token || !vm) return;
+        const fresh = deriveAllSlots(freshBundle, lat, lon, now);
+        const parts = await computeSlotsAsync(fresh, utcOffsetHours);
+        if (my !== token || !vm) return;
+        const rebuilt = assembleViewModel({
+          name: vm.name || name, latitude: lat, longitude: lon, utcOffsetHours,
+          elevationM: freshBundle?.site?.elevation ?? 0,
+          slotResults: fresh, ...parts, now,
+        });
+        vm = rebuilt;
+        ui.render(vm, slotKey);
+        refreshSky(timeMode !== 'now');
+        if (timeMode === 'now') mapCtrl.setTime(new Date());
+        const curSlot = vm.slots.find((s) => s.key === slotKey);
+        if (curSlot && !curSlot.empty) mapCtrl.setRay(lat, lon, curSlot.azimuthDeg);
+        favorites.updateScores(vm);
+        ui.refreshFavorites();
+        if (toastMsg) ui.toast(toastMsg);
+      };
+
       // AOD/AQI 到位后静默重算四个时段（首屏只等 1.2 秒，到不了就先用缺省值 0.15，
       // 真实值到了再刷新——否则 AQI 永远显示空、AOD 永远走 fallback）。
       if (bundle?.aodReady && bundle.aodPending) {
-        const myToken = my;
         bundle.aodReady.then(async () => {
-          if (myToken !== token || !vm) return;
-          const fresh = deriveAllSlots(bundle, lat, lon, now);
-          const parts = await computeSlotsAsync(fresh, utcOffsetHours);
-          if (myToken !== token || !vm) return;
-          const rebuilt = assembleViewModel({
-            name, latitude: lat, longitude: lon, utcOffsetHours,
-            elevationM: bundle?.site?.elevation ?? 0,
-            slotResults: fresh, ...parts, now,
-          });
-          vm = rebuilt;
-          ui.render(vm, slotKey);
-          refreshSky(timeMode !== 'now');
-          if (timeMode === 'now') mapCtrl.setTime(new Date());
+          await applyRebuilt(bundle, '气溶胶数据已补全，结果已更新');
+        }).catch(() => {});
+      }
+      // 秒出的旧缓存会带一个后台刷新 Promise；新数据回来直接静默替换界面。
+      if (bundle?.refreshPromise) {
+        bundle.refreshPromise.then(async (freshBundle) => {
+          if (!freshBundle) return;
+          await applyRebuilt(freshBundle, '已更新为最新数据');
         }).catch(() => {});
       }
 
@@ -519,13 +577,20 @@ function main() {
       }
 
       if (vm.warnings?.length) ui.setStatus(vm.warnings[0]);
+      if (soft) ui.toast('已刷新为最新数据');
       return true;
     } catch (err) {
       if (my !== token) return false;
       if (err?.name === 'AbortError') return false;
+      if (soft) {
+        ui.toast(`刷新失败：${err?.message || err}，已保留上次结果`);
+        return false;
+      }
       ui.renderEmpty('数据没取到', `可以重试，或换个点位再点一次（${err.message || err}）`);
       mapCtrl.clearRay();
       return false;
+    } finally {
+      if (soft) ui.setRefreshBusy?.(false);
     }
   }
 

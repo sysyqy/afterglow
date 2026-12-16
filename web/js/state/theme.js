@@ -27,7 +27,7 @@ const STORAGE_KEY = 'afterglow.theme-mode';
 /** 两档模式（分段开关只展示浅色 / 深色）。 */
 export const MODES = ['light', 'dark'];
 
-/** 天色模式：跟随天色 / 深色 / 浅色。 */
+/** 天色模式：跟随系统 / 深色 / 浅色。 */
 export const SKY_MODES = ['sky', 'light', 'dark'];
 
 /** 模式显示名：顶部三档为 自动 / 浅色 / 深色。 */
@@ -37,7 +37,7 @@ export const MODE_LABELS = {
   dark: '深色',
 };
 
-/** 默认模式：跟随天色（太阳低于 -5.5° 转深色，民用昏影保持暮光浅色）。 */
+/** 默认模式：自动＝跟随系统 prefers-color-scheme；手动浅色/深色优先并持久化。 */
 const DEFAULT_MODE = 'sky';
 
 /**
@@ -100,14 +100,14 @@ export function skyFromSun(elevationDeg, azimuthDeg) {
  */
 export const TINT_ANCHORS = {
   light: [
-    { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0xDE, 0xE6, 0xF4], bgEnd: [0xCB, 0xD7, 0xEC], glow: [142, 155, 196, 0.14] },
-    { h: -12, accent: [0x9A, 0x9C, 0xCB], bgStart: [0xE5, 0xE8, 0xF6], bgEnd: [0xD4, 0xDA, 0xEF], glow: [154, 156, 203, 0.16] },
-    { h: -6, accent: [0xA9, 0x96, 0xD0], bgStart: [0xF2, 0xE5, 0xF0], bgEnd: [0xE2, 0xD7, 0xEA], glow: [169, 150, 208, 0.18] },
-    { h: -3, accent: [0xD9, 0x77, 0x8E], bgStart: [0xF8, 0xE3, 0xE0], bgEnd: [0xEC, 0xD5, 0xDC], glow: [217, 119, 142, 0.20] },
-    { h: 0, accent: [0xE0, 0x7A, 0x56], bgStart: [0xFB, 0xE7, 0xD8], bgEnd: [0xF0, 0xD8, 0xCF], glow: [224, 122, 86, 0.24] },
-    { h: 4, accent: [0xE0, 0x8A, 0x3C], bgStart: [0xFD, 0xEC, 0xD9], bgEnd: [0xF5, 0xDF, 0xCA], glow: [224, 138, 60, 0.22] },
-    { h: 10, accent: [0xD9, 0x77, 0x57], bgStart: [0xEB, 0xF2, 0xF9], bgEnd: [0xDD, 0xE8, 0xF3], glow: [217, 119, 87, 0.12] },
-    { h: 30, accent: [0xC9, 0x8A, 0x5E], bgStart: [0xEE, 0xF4, 0xFA], bgEnd: [0xE1, 0xEB, 0xF5], glow: [201, 138, 94, 0.10] },
+    { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0xEE, 0xF2, 0xF7], bgEnd: [0xE3, 0xE9, 0xF1], glow: [142, 155, 196, 0.10] },
+    { h: -12, accent: [0x9A, 0x9C, 0xCB], bgStart: [0xF0, 0xF3, 0xF8], bgEnd: [0xE5, 0xEA, 0xF2], glow: [154, 156, 203, 0.10] },
+    { h: -6, accent: [0xA9, 0x96, 0xD0], bgStart: [0xF2, 0xF4, 0xF8], bgEnd: [0xE7, 0xEC, 0xF3], glow: [169, 150, 208, 0.10] },
+    { h: -3, accent: [0xD9, 0x77, 0x8E], bgStart: [0xF3, 0xF5, 0xF9], bgEnd: [0xE8, 0xEC, 0xF3], glow: [217, 119, 142, 0.12] },
+    { h: 0, accent: [0xE0, 0x7A, 0x56], bgStart: [0xF5, 0xF6, 0xF9], bgEnd: [0xEA, 0xEE, 0xF4], glow: [224, 122, 86, 0.14] },
+    { h: 4, accent: [0xE0, 0x8A, 0x3C], bgStart: [0xF5, 0xF6, 0xF9], bgEnd: [0xEA, 0xEE, 0xF4], glow: [224, 138, 60, 0.13] },
+    { h: 10, accent: [0xD9, 0x77, 0x57], bgStart: [0xF4, 0xF6, 0xF9], bgEnd: [0xE9, 0xED, 0xF3], glow: [217, 119, 87, 0.10] },
+    { h: 30, accent: [0xC9, 0x8A, 0x5E], bgStart: [0xF4, 0xF6, 0xF9], bgEnd: [0xE9, 0xED, 0xF3], glow: [201, 138, 94, 0.08] },
   ],
   dark: [
     { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0x10, 0x1A, 0x2E], bgEnd: [0x0B, 0x12, 0x22], glow: [142, 155, 196, 0.18] },
@@ -247,17 +247,22 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     /* 隐私模式下 localStorage 可能不可用 */
   }
 
-  /** 跟随天色时：太阳低于 -6°（蓝调之后）才转深色，民用昏影保持浅色。 */
-  const autoSurface = () => (
-    Number.isFinite(elevationDeg) && elevationDeg <= -5.5 ? 'dark' : 'light'
-  );
+  /** 媒体查询：自动模式严格跟随系统浅色/深色，不再按当地太阳高度自行切深。 */
+  const darkMq = (() => {
+    try { return window.matchMedia('(prefers-color-scheme: dark)'); } catch { return null; }
+  })();
+  const autoSurface = () => (darkMq?.matches ? 'dark' : 'light');
   const targetSurface = () => (
     skyMode === 'dark' ? 'dark' : skyMode === 'light' ? 'light' : autoSurface()
   );
 
-  // surface 初值必须和当前模式同源，否则深色首屏先以浅色初始化再切深色，
-  // 会触发一次 onSurfaceChange 与可见闪烁（#19）。
-  let surface = skyMode === 'sky' ? 'light' : skyMode;
+  // surface 初值必须和当前模式同源，否则首屏会先闪一下另一种表面色。
+  let surface = skyMode === 'sky' ? autoSurface() : skyMode;
+  try {
+    darkMq?.addEventListener?.('change', () => {
+      if (skyMode === 'sky') apply();
+    });
+  } catch { /* 老内核无 addEventListener */ }
 
   /** 切换落地后通知外部重绘地图（底图显隐切换后强制一帧重绘）。 */
   const notifyRedraw = () => {
@@ -314,7 +319,7 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     getBand: () => bandOf(elevationDeg),
     getElevation: () => elevationDeg,
 
-    /** 设定天色模式（sky 跟随天色 / light / dark），手动档存 localStorage。 */
+    /** 设定天色模式（sky 跟随系统 / light / dark），手动档存 localStorage。 */
     setSkyMode(next) {
       if (!SKY_MODES.includes(next)) return;
       skyMode = next;

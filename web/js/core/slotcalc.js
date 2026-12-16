@@ -5,16 +5,16 @@
  * Worker 不可用时的同步回退，两条路共用这一份实现保证数值一致。
  */
 
-import { solarPosition } from './astro.js?v=202612170216';
-import { cloudLightColor, rgbToHex } from './optics.js?v=202612170216';
-import { buildTimeline, raymarchScore, summarizeTimeline } from './raymarch.js?v=202612170216';
+import { solarPosition } from './astro.js?v=202612170308';
+import { cloudLightColor, rgbToHex } from './optics.js?v=202612170308';
+import { buildTimeline, raymarchScore, summarizeTimeline } from './raymarch.js?v=202612170308';
 import {
-  buildConsensus, modelOutcome, sunriseAdvanceMinutes,
-} from './scoring.js?v=202612170216';
-import { compass16, compassZh } from './compass.js?v=202612170216';
+  buildAssessment, modelOutcome, sunriseAdvanceMinutes,
+} from './scoring.js?v=202612170308';
+import { compass16, compassZh } from './compass.js?v=202612170308';
 import {
-  MODELS, MODEL_LABELS, MODEL_WEIGHTS, raymarchForModel,
-} from '../services/weather.js?v=202612170216';
+  PRIMARY_MODEL, MODEL_LABELS, raymarchForModel,
+} from '../services/weather.js?v=202612170308';
 
 /** 本地时区偏移 → 时区标签。 */
 export function tzLabel(utcOffsetHours) {
@@ -59,18 +59,13 @@ export function computeSlotView(slot, site, sunPosition, tz, warnings) {
   const when = slot.when;
   const pos = sunPosition;
 
-  // ---- 三模型各自跑完整光路
-  const outcomes = [];
-  for (const model of MODELS) {
-    const res = raymarchForModel(model, site, pos.elevation, slot.kind);
-    if (!res) {
-      outcomes.push(modelOutcome(model, {
-        error: `${MODEL_LABELS[model]} 未返回可用的光路云量`,
-        weight: MODEL_WEIGHTS[model],
-      }));
-      continue;
-    }
-    outcomes.push(modelOutcome(model, {
+  // ---- 只跑本次选定数据源的光路（ECMWF 主源；失败时整包切换 GFS）
+  const model = site.sourceModel && site.modelPoints?.[site.sourceModel]
+    ? site.sourceModel
+    : PRIMARY_MODEL;
+  const res = raymarchForModel(model, site, pos.elevation, slot.kind);
+  const outcome = res
+    ? modelOutcome(model, {
       score: raymarchScore(res, site.aod),
       transmittance: res.transmittance,
       canvas: res.canvasLocal,
@@ -78,24 +73,34 @@ export function computeSlotView(slot, site, sunPosition, tz, warnings) {
       blockedReason: res.blockedReason,
       blockingDistanceKm: res.blockingDistanceKm,
       horizonAlphaDeg: res.horizonAlphaDeg,
-      weight: MODEL_WEIGHTS[model],
-    }));
-  }
+      weight: 1.0,
+    })
+    : modelOutcome(model, {
+      error: `${MODEL_LABELS[model] || model} 未返回可用的光路云量`,
+      weight: 1.0,
+    });
 
   const advMin = sunriseAdvanceMinutes(site.horizonDeg, site.latitude, pos.azimuth);
-  const cons = buildConsensus(outcomes, {
+  const nowMs = Number.isFinite(slot.nowMs) ? slot.nowMs : Date.now();
+  const leadHours = Math.max(0, (when.getTime() - nowMs) / 3600e3);
+  const cons = buildAssessment(outcome, {
     terrainAlphaDeg: site.horizonDeg,
     terrainDistanceKm: site.blockingDistanceKm,
-    gfsVisibilityM: site.climate?.gfsVisibilityM ?? null,
+    visibilityM: site.climate?.visibilityKm != null ? site.climate.visibilityKm * 1000 : null,
     fogRisk: site.climate?.gfsVisibilityM != null && site.climate.gfsVisibilityM < 3000,
     sunriseAdvanceMin: advMin,
     eventKind: slot.kind,
+    aodSource: site.aodSource,
+    leadHours,
+    dataQuality: site.dataQuality,
+    isBackup: site.isBackup,
+    sourceLabel: site.sourceLabel,
   });
 
-  // ---- 时间轴：用权重最大的可用模型
+  // ---- 时间轴：使用同一个数据源
   let timeline = [];
   let summary = {};
-  const primary = MODELS.find((m) => site.modelPoints[m]);
+  const primary = site.modelPoints?.[model] ? model : null;
   if (primary) {
     try {
       timeline = buildTimelineFor(site, primary, when, tz, slot.kind);
@@ -134,12 +139,25 @@ export function computeSlotView(slot, site, sunPosition, tz, warnings) {
     score: cons.score,
     vividness: cons.vividness,
     confidence: cons.confidence,
+    confidenceLabel: cons.confidenceLabel,
+    confidenceReasons: cons.confidenceReasons || [],
     spreadPoints: cons.spreadPoints,
     verdict: cons.verdict,
     diagnosis: cons.diagnosis,
     skyType: cons.skyType,
     isClearSky: cons.isClearSky,
     models: cons.models,
+    sourceModel: model,
+    sourceLabel: site.sourceLabel || MODEL_LABELS[model] || model,
+    sourceShortLabel: site.sourceShortLabel || MODEL_LABELS[model] || model,
+    sourceResolution: site.sourceResolution || '',
+    isBackup: !!site.isBackup,
+    primaryFailure: site.primaryFailure || null,
+    dataQuality: site.dataQuality || null,
+    forecastLeadHours: leadHours,
+    fetchedAt: site.fetchedAt || null,
+    transmittance: outcome.transmittance ?? null,
+    canvas: outcome.canvas ?? null,
     terrain: {
       horizonDeg: site.horizonDeg,
       blockingDistanceKm: site.blockingDistanceKm,

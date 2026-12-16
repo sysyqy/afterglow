@@ -4,8 +4,8 @@
  * 四个时段共用同一份数据包，只按各自的时刻与方位角取值。
  */
 
-import { solarEvents, solarPosition } from '../core/astro.js?v=202612170216';
-import { deriveSite, fetchSiteBundle } from './weather.js?v=202612170216';
+import { solarEvents, solarPosition } from '../core/astro.js?v=202612170308';
+import { deriveSite, fetchSiteBundle } from './weather.js?v=202612170308';
 
 export const SLOTS = [
   { key: 'todaySunrise', kind: 'sunrise', dayOffset: 0, label: '今早朝霞' },
@@ -88,7 +88,7 @@ export function deriveAllSlots(bundle, latitude, longitude, now) {
       if (angDiff(az, sunPosition.azimuth) < angDiff(sampled, sunPosition.azimuth)) sampled = az;
     }
     const site = deriveSite(bundle, { azimuthDeg: sampled, whenUtc: s.when, nowUtc: now });
-    return { slot: s, site, sunPosition };
+    return { slot: s, site, sunPosition, nowMs: now.getTime() };
   });
 }
 

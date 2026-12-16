@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "晚霞预报 · 朝霞与火烧云",
-  "short_name": "afterglow",
-  "description": "朝霞与晚霞物理预报：ECMWF / ICON / GFS 三模型独立 400 km 光路计算，三维地球与实时卫星云图，一眼判断今晚值不值得出门。",
+  "name": "Afterglow 晚霞预报 · 朝霞与火烧云",
+  "short_name": "Afterglow",
+  "description": "用 ECMWF 气象数据和 400 公里云层光路，计算你所在机位的晚霞、朝霞观赏指数；结合卫星云图与地形遮挡，告诉你今晚值不值得出门。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./",

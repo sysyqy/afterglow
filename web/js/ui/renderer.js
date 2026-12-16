@@ -5,17 +5,16 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS } from '../state/theme.js?v=202612170216';
+import { MODE_LABELS } from '../state/theme.js?v=202612170308';
 import {
   BASE_STYLES, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
-} from '../state/settings.js?v=202612170216';
-import { MODEL_LABELS } from '../services/weather.js?v=202612170216';
-import { solarPosition } from '../core/astro.js?v=202612170216';
-import { createProfileCanvas } from './profile-canvas.js?v=202612170216';
+} from '../state/settings.js?v=202612170308';
+import { solarPosition } from '../core/astro.js?v=202612170308';
+import { createProfileCanvas } from './profile-canvas.js?v=202612170308';
 import {
   DEFAULT_AUTHOR, TEMPLATES, buildExportJson, buildPlainText, downloadBlob, renderPoster, renderPosterBlob,
-} from './poster-export.js?v=202612170216';
-import { SLOTS } from './viewmodel.js?v=202612170216';
+} from './poster-export.js?v=202612170308';
+import { SLOTS } from './viewmodel.js?v=202612170308';
 
 const $ = (id) => document.getElementById(id);
 
@@ -57,12 +56,12 @@ function fmtLocalHHMM(date, utcOffsetHours) {
   return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
-/** 置信度 → 文案。 */
+/** 数据可信度 → 文案（按数据完整性/时效计算，不是统计概率）。 */
 const CONFIDENCE_TEXT = {
-  high: '三模型高共识',
-  medium: '中等分歧',
-  low: '分歧很大',
-  unknown: '模型不足',
+  high: '数据完整',
+  medium: '数据一般',
+  low: '数据有限',
+  unknown: '数据不足',
 };
 
 /**
@@ -75,7 +74,7 @@ export function createRenderer({
   onSlotPick, onThemeSwitch, onLocate, onSatelliteToggle, onSearchPick, onRetry,
   onTimeScrub, onScrubEnd, onFavoriteToggle, onFavoritePick, onFavoriteRemove,
   onApplySettings, onClearCache, onSetHome, onUseHome, getHome, getSettings,
-  favorites, onCopyLink,
+  favorites, onCopyLink, onRefresh,
 }) {
   const els = {
     panel: $('panel'),
@@ -83,6 +82,7 @@ export function createRenderer({
     placeName: $('place-name'),
     placeMeta: $('place-meta'),
     placeUpdated: $('place-updated'),
+    btnRefresh: $('btn-refresh'),
     verdict: $('verdict'),
     slots: $('slots'),
     models: $('models'),
@@ -252,12 +252,17 @@ export function createRenderer({
   // ---------------------------------------------------------------- 结论与诊断
   function renderVerdict(slot) {
     const conf = slot.confidence || 'unknown';
+    const hasScore = slot.score !== null && slot.score !== undefined && Number.isFinite(Number(slot.score));
+    const scoreHtml = hasScore
+      ? `<span class="verdict-index tnum">观赏指数 <strong>${Number(slot.score).toFixed(0)}</strong><span>/100 · 启发式</span></span>`
+      : '';
+    const reasons = (slot.confidenceReasons || []).join('；');
     els.verdict.innerHTML = `
       <span class="verdict-label">${esc(slot.label)} · ${esc(slot.dateLabel)} ${esc(slot.whenLocal)}</span>
+      ${scoreHtml}
       <p class="verdict-text">${esc(slot.verdict || '—')}</p>
-      <span class="confidence-chip" data-level="${esc(conf)}">
-        ${esc(CONFIDENCE_TEXT[conf] || conf)}
-        ${slot.spreadPoints > 0 ? ` · 极差 ${slot.spreadPoints.toFixed(0)} 分` : ''}
+      <span class="confidence-chip" data-level="${esc(conf)}"${reasons ? ` title="${esc(reasons)}"` : ''}>
+        ${esc(slot.confidenceLabel || CONFIDENCE_TEXT[conf] || conf)}
       </span>`;
 
     const diag = (slot.diagnosis || []).map((d) => `<li>${esc(d)}</li>`).join('');
@@ -268,54 +273,56 @@ export function createRenderer({
     }
   }
 
-  // ---------------------------------------------------------------- 三模型
-  function renderModels(slot) {
-    const models = slot.models || [];
-    const totalModels = models.length || 3;
-    const onlineModels = models.filter((m) => m.score !== null && m.score !== undefined).length;
+  // ---------------------------------------------------------------- 数据来源与完整性
+  function renderDataInfo(slot, vm) {
     const badge = document.getElementById('models-online');
+    const sourceLabel = slot.sourceLabel || 'ECMWF IFS 025';
+    const shortLabel = slot.sourceShortLabel || sourceLabel;
     if (badge) {
-      badge.textContent = `${onlineModels}/${totalModels} 模型在线`;
-      badge.classList.toggle('is-partial', onlineModels < totalModels);
-      badge.title = onlineModels < totalModels
-        ? '部分模型超时或限流，综合分已按在线模型归一'
-        : '三套模型均返回可用数据';
+      badge.textContent = `${slot.isBackup ? '备用数据源' : '主数据源'} · ${shortLabel}`;
+      badge.classList.toggle('is-partial', !!slot.isBackup);
+      badge.title = slot.isBackup
+        ? 'ECMWF 主数据源本次不可用，全部字段改取备用 GFS，未与主源混合'
+        : '主数据源 ECMWF IFS 025；仅在主源失败时才切换备用 GFS';
     }
-    // 三个模型常常给出同一句诊断（比如三个都是"头顶 85 km 内低云达 100%"），
-    // 每行都重复一遍会占掉半屏。相同的文案只在出现多次时合并成一行显示，
-    // 各模型自己的分数与进度条保留。
-    const reasonCount = new Map();
-    for (const m of models) {
-      if (m.blockedReason) reasonCount.set(m.blockedReason, (reasonCount.get(m.blockedReason) || 0) + 1);
-    }
-    const shown = new Set();
-    const rows = models.map((m) => {
-      const missing = m.score == null;
-      const blocked = m.blockedReason ? 'is-blocked' : '';
-      const w = missing ? 0 : Math.max(0, Math.min(100, m.score));
-      let blockHtml = '';
-      if (m.blockedReason) {
-        if (reasonCount.get(m.blockedReason) > 1) {
-          // 重复文案只在第一处显示一次
-          if (!shown.has(m.blockedReason)) {
-            shown.add(m.blockedReason);
-            blockHtml = `<div class="model-block model-block-shared">${esc(m.blockedReason)}</div>`;
-          }
-        } else {
-          blockHtml = `<div class="model-block">${esc(m.blockedReason)}</div>`;
-        }
-      } else if (missing) {
-        blockHtml = `<div class="model-block model-block-error">${esc(m.error || '本次未返回可用数据')}</div>`;
-      }
-      return `
-        <div class="model-row ${missing ? 'is-missing' : ''} ${blocked}">
-          <span class="model-name">${esc(m.label)}</span>
-          <div class="model-bar"><div class="model-bar-fill" style="width:${w.toFixed(1)}%"></div></div>
-          <span class="model-score tnum">${missing ? '—' : m.score.toFixed(0)}</span>
-          ${blockHtml}
-        </div>`;
-    }).join('');
-    els.models.innerHTML = rows;
+    const dq = slot.dataQuality || {};
+    const lead = Number.isFinite(slot.forecastLeadHours) ? slot.forecastLeadHours : null;
+    const leadTxt = lead === null ? '—'
+      : lead < 1 ? '不到 1 小时'
+        : lead < 24 ? `约 ${Math.round(lead)} 小时后`
+          : `约 ${(lead / 24).toFixed(1)} 天后`;
+    const fetchedMs = Number(slot.fetchedAt || vm?.dataFetchedAt || 0);
+    const fetchedTxt = fetchedMs
+      ? fmtLocalHHMM(new Date(fetchedMs), vm?.utcOffsetHours ?? 0) + (slot.fromCache ? '（本地缓存）' : '')
+      : '—';
+    const covPct = dq.totalPoints ? Math.round((dq.cloudCoverage ?? 0) * 100) : null;
+    const covTxt = covPct === null ? '—'
+      : covPct >= 100 ? `100% · ${dq.totalPoints} 个点齐全`
+        : `${covPct}% · ${dq.missingPoints || 0} 个点缺测按满云估算`;
+    const aodTxt = dq.aodAvailable
+      ? `CAMS 气溶胶 AOD ${Number(slot.aod ?? 0).toFixed(3)}`
+      : `缺测，按典型 AOD ${Number(slot.aod ?? 0.15).toFixed(2)} 估算`;
+    const terrainTxt = dq.terrainAvailable === false
+      ? `高程缺测，地平线按平地 0° 估算`
+      : `已计入，太阳方向遮挡 ${Number(slot.horizonAlphaDeg ?? 0).toFixed(1)}°`;
+    const canvasPct = Number.isFinite(slot.canvas) ? Math.round(slot.canvas * 100) : null;
+    const transPct = Number.isFinite(slot.transmittance) ? Math.round(slot.transmittance * 100) : null;
+    const breakdown = (canvasPct === null && transPct === null)
+      ? '—'
+      : `本地可受光云量 ${canvasPct ?? '—'}% · 光路平均透射 ${transPct ?? '—'}%`;
+    const warnHtml = slot.isBackup
+      ? `<p class="data-warning">ECMWF 主数据源本次不可用，本结果全部来自备用 GFS，未与主源混合；数据可信度已下调。</p>`
+      : '';
+    els.models.innerHTML = `
+      ${warnHtml}
+      <dl class="data-provenance">
+        <div class="data-row"><dt>预报源</dt><dd>${esc(sourceLabel)}${slot.isBackup ? '（备用）' : '（主数据源）'}${slot.sourceResolution ? ` · ${esc(slot.sourceResolution)}` : ''}</dd></div>
+        <div class="data-row"><dt>数据时间</dt><dd>${esc(fetchedTxt)} · 预报提前${esc(leadTxt)}</dd></div>
+        <div class="data-row"><dt>云量覆盖</dt><dd>${esc(covTxt)}</dd></div>
+        <div class="data-row"><dt>气溶胶</dt><dd>${esc(aodTxt)}</dd></div>
+        <div class="data-row"><dt>地形</dt><dd>${esc(terrainTxt)}</dd></div>
+        <div class="data-row"><dt>指数拆分</dt><dd>${esc(breakdown)}</dd></div>
+      </dl>`;
   }
 
   // ---------------------------------------------------------------- 时间轴
@@ -634,7 +641,7 @@ export function createRenderer({
     }
 
     // travel 是滑块这一次的位移。lastPillX 在 instant 就位时已写过，
-    // 但如果按钮宽度变化或首次点击，travel 可能算成 0——那样就没有形变。
+    // 但如果按钮宽度变化或首次点击，travel 会算成 0——那样就没有形变。
     // 这里兜底：位移太小时按最小可见形变处理，保证 Q 弹手感始终存在。
     let travel = Math.abs(x - lastPillX);
     if (travel < 8) travel = 56;
@@ -656,7 +663,7 @@ export function createRenderer({
     }, 170);
   }
 
-  /** 三档切换器 + 液态玻璃滑块：自动（跟随太阳高度角）/ 浅色 / 深色。 */
+  /** 三档切换器 + 液态玻璃滑块：自动（跟随系统深浅色）/ 浅色 / 深色。 */
   function renderThemeSeg(mode) {
     if (!els.themeSeg) return;
     els.themeSeg.classList.add('theme-seg');
@@ -1067,7 +1074,7 @@ export function createRenderer({
             `<button type="button" data-toggle="${key}" aria-pressed="${s[key] !== false}">${label}</button>`
           )).join('')}
         </div>
-        <p class="set-hint">浅色画风下自动隐藏星点与银河；深色夜空 2–4 秒会随机划过流星。</p>
+        <p class="set-hint">3D 地球模式显示星空、银河与太阳；流星可单独关闭，拖动时不会触发重排。</p>
       </div>
 
       <div class="set-group">
@@ -1079,6 +1086,9 @@ export function createRenderer({
       </div>`;
   }
 
+  els.btnRefresh?.addEventListener('click', () => {
+    if (typeof onRefresh === 'function') onRefresh();
+  });
   els.btnSettings?.addEventListener('click', () => setSettingsOpen(!settingsOpen));
   els.btnSettingsClose?.addEventListener('click', () => setSettingsOpen(false));
   els.settingsOverlay?.addEventListener('click', () => setSettingsOpen(false));
@@ -1319,7 +1329,7 @@ export function createRenderer({
         },
         error: {
           title: '数据源全部失败',
-          body: detail || '三套气象模型都没有返回可用数据。',
+          body: detail || '主数据源 ECMWF 与备用 GFS 都没有返回可用数据。',
         },
       };
       const t = map[kind] || map.error;
@@ -1372,10 +1382,12 @@ export function createRenderer({
       // #8：旧版显示的是日出/日落时间（slot.whenLocal），极昼极夜还会 undefined。
       // 改成数据生成时刻（vm.generatedAt），按地点时区格式化成 HH:mm。
       if (els.placeUpdated) {
-        const hhmm = fmtLocalHHMM(vm.generatedAt, vm.utcOffsetHours);
+        const fetchedMs = Number(vm.dataFetchedAt || slot?.fetchedAt || 0);
+        const stamp = fetchedMs ? new Date(fetchedMs) : vm.generatedAt;
+        const hhmm = fmtLocalHHMM(stamp, vm.utcOffsetHours);
         // 数据来自本地/内存缓存时标出来，用户能看到「秒出」不是没刷新
         const cached = slot?.fromCache || vm.fromCache;
-        els.placeUpdated.textContent = hhmm ? `更新于 ${hhmm}${cached ? ' · 缓存' : ''}` : '';
+        els.placeUpdated.textContent = hhmm ? `数据 ${hhmm}${cached ? ' · 缓存' : ''}` : '';
         els.placeUpdated.hidden = !hhmm;
       }
 
@@ -1397,7 +1409,7 @@ export function createRenderer({
       els.verdict.classList.remove('is-empty');
 
       renderVerdict(slot);
-      renderModels(slot);
+      renderDataInfo(slot, vm);
       renderTimeline(slot, vm);
       renderSwatches(slot);
       renderProfile(slot, vm);
@@ -1410,6 +1422,14 @@ export function createRenderer({
     },
 
     renderThemeSeg,
+
+    /** 刷新按钮忙碌态：禁用重复点击，图标旋转。 */
+    setRefreshBusy(busy) {
+      if (!els.btnRefresh) return;
+      els.btnRefresh.classList.toggle('is-busy', !!busy);
+      els.btnRefresh.disabled = !!busy;
+      els.btnRefresh.setAttribute('aria-busy', busy ? 'true' : 'false');
+    },
 
     /** 打开设置中心抽屉。 */
     openSettings: () => setSettingsOpen(true),

@@ -59,6 +59,8 @@ jobs:
         run: node scripts/stamp_assets.mjs --check
       - name: 入口模块对齐检查
         run: node tests/parity/entry_alignment.mjs
+      - name: 单数据源评估与数据可信度测试
+        run: node tests/unit_assessment.mjs
 
   # ---------------------------------------------------------------- 构建 Pages 产物
   build:

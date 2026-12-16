@@ -6,8 +6,8 @@
  * 正常由 workers/compute.worker.js 执行；这里保留同步构建作为回退与测试入口。
  */
 
-import { computeSlotView, tzLabel } from '../core/slotcalc.js?v=202612170216';
-import { SLOTS } from '../services/slots.js?v=202612170216';
+import { computeSlotView, tzLabel } from '../core/slotcalc.js?v=202612170308';
+import { SLOTS } from '../services/slots.js?v=202612170308';
 
 /**
  * 组装完整 ViewModel（同步回退路径）。
@@ -49,9 +49,10 @@ export function buildViewModel({
     elevationM,
     climate,
     slots,
-    warnings: warns,
+    warnings: [...new Set(warns)],
     generatedAt: now,
     fromCache: slotResults.some((r) => r.site?.fromCache),
+    dataFetchedAt: firstOk?.site?.fetchedAt || null,
   };
 }
 
@@ -81,9 +82,10 @@ export function assembleViewModel({
       const when = s.when instanceof Date ? s.when : new Date(s.when);
       return Number.isNaN(when.getTime()) ? s : { ...s, when };
     }),
-    warnings: warnings || [],
+    warnings: [...new Set(warnings || [])],
     generatedAt: now,
     fromCache: (slotResults || []).some((r) => r.site?.fromCache),
+    dataFetchedAt: firstOk?.site?.fetchedAt || null,
   };
 }
 

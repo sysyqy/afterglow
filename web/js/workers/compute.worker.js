@@ -1,11 +1,11 @@
 /**
  * 计算 Worker：
- * - kind='slots'：三模型光路 raymarch、optical 云色、scoring 共识、buildTimeline、晨昏时刻；
+ * - kind='slots'：单数据源光路 raymarch、optical 云色、数据可信度评估、buildTimeline、晨昏时刻；
  * - kind='night'：64×64 昼夜明暗瓦片像素。
  */
 
-import { computeSlots } from '../core/slotcalc.js?v=202612170216';
-import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612170216';
+import { computeSlots } from '../core/slotcalc.js?v=202612170308';
+import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612170308';
 
 self.onmessage = (event) => {
   const { id, kind, payload } = event.data || {};

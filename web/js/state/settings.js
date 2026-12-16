@@ -9,7 +9,7 @@
  * - speedUnit  风速单位 'ms' | 'kmh'
  * - timeFormat 时间格式 '24h' | '12h'
  * - baseStyle  底图风格 'satellite' | 'dark' | 'terrain'
- * - skyMode    天色模式 'sky'（跟随天色）| 'dark' | 'light'
+ * - skyMode    外观模式 'sky'（自动，跟随系统深浅色）| 'dark' | 'light'
  * - quality    画质档位 'high' | 'balanced' | 'power'
  */
 
@@ -37,7 +37,7 @@ export const BASE_STYLES = {
 };
 
 export const SKY_MODES = {
-  sky: '跟随天色',
+  sky: '跟随系统',
   dark: '深色',
   light: '浅色',
 };

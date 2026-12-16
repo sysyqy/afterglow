@@ -1,36 +1,54 @@
 /**
  * 气象数据服务。
  *
- * 每个地点按模型隔离请求，四个时段共用同一份三天逐小时数据：
- *   1. 每套模型各一份观测点全字段（单模型超时/限流不拖垮其余模型）
- *   2. 每套模型各一份东、西两条光路采样云量（多坐标一次取回）
+ * 每个地点只使用一个主预报数据源：Open-Meteo 的 ECMWF IFS 025（0.25°）。
+ * 四个时段共用同一份三天逐小时数据：
+ *   1. 主源观测点全字段 + 东、西两条光路采样云量
+ *   2. 主源失败（超时 / 限流 / 缺字段）时才请求备用 GFS，并在结果里明确标注
  *   3. 两条光路的地形高程（失败按平地估算）
- *   4. CAMS 气溶胶光学厚度（首屏最多等 1.2 秒，到了静默补算）
- * 任意 1~2 套模型失败时，其余可用模型继续出分，界面标注「2/3 模型在线」。
+ *   4. CAMS 气溶胶光学厚度（首屏最多等 1.2 秒，到了静默补算；缺测按估算值并标记）
+ * 主源与备用不混用：一个地点的一次查询只取其中一个源。
  *
- * 时段切换、换看朝霞还是晚霞都不再触网。请求按「坐标 + 小时」缓存 20 分钟，
- * 内存与 localStorage 各存一份，刷新页面也能直接命中。
+ * 请求按「坐标 + 小时」缓存 20 分钟，内存与 localStorage 各存一份；
+ * 超过新鲜期但不到 24 小时的缓存先秒出，同时后台刷新并在返回里附 refreshPromise。
  */
 
-import { raymarch } from '../core/raymarch.js?v=202612170216';
+import { raymarch } from '../core/raymarch.js?v=202612170308';
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
 
-/** 三套彼此独立的全球数值模型。 */
-export const MODELS = ['ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
+/** 主数据源与备用数据源（单次查询只使用其中一个）。 */
+export const PRIMARY_MODEL = 'ecmwf_ifs025';
+export const BACKUP_MODEL = 'gfs_seamless';
+/** 当前产品只使用主源 + 备用两个标识；不再做多模型加权。 */
+export const MODELS = [PRIMARY_MODEL, BACKUP_MODEL];
 
 export const MODEL_LABELS = {
-  ecmwf_ifs025: 'ECMWF',
-  icon_seamless: 'ICON',
+  ecmwf_ifs025: 'ECMWF IFS 025',
   gfs_seamless: 'GFS',
 };
 
-export const MODEL_WEIGHTS = {
-  ecmwf_ifs025: 0.45,
-  icon_seamless: 0.30,
-  gfs_seamless: 0.25,
+export const MODEL_SHORT_LABELS = {
+  ecmwf_ifs025: 'ECMWF',
+  gfs_seamless: 'GFS',
+};
+
+/** 数据源元信息：UI 与导出只展示这些固定口径。 */
+export const SOURCE_INFO = {
+  ecmwf_ifs025: {
+    label: 'ECMWF IFS 025',
+    short: 'ECMWF',
+    resolution: '0.25° 网格（约 25 km）',
+    role: '主数据源',
+  },
+  gfs_seamless: {
+    label: 'GFS',
+    short: 'GFS',
+    resolution: '0.25° 网格（约 25 km）',
+    role: '备用数据源',
+  },
 };
 
 /** 光路采样距离（km），覆盖低云、中云、高云的切线透光走廊。 */
@@ -57,7 +75,7 @@ const MODEL_TIMEOUT_MS = 7000;
 const AOD_FIRST_PAINT_MS = 1200;
 /** AOD 最长等待时间。 */
 const AOD_MAX_WAIT_MS = 5000;
-const LS_KEY = 'afterglow.site-cache.v2';
+const LS_KEY = 'afterglow.site-cache.v3';
 const LS_MAX_ENTRIES = 16;
 
 const cache = new Map();
@@ -139,7 +157,7 @@ function multiCoordUrl(base, coords, params) {
   return u.toString();
 }
 
-function siteUrl(lat, lon, models = MODELS) {
+function siteUrl(lat, lon, models = [PRIMARY_MODEL]) {
   const u = new URL(FORECAST_URL);
   u.searchParams.set('latitude', lat.toFixed(5));
   u.searchParams.set('longitude', lon.toFixed(5));
@@ -153,7 +171,7 @@ function siteUrl(lat, lon, models = MODELS) {
   return u.toString();
 }
 
-function rayUrl(coords, models = MODELS) {
+function rayUrl(coords, models = [PRIMARY_MODEL]) {
   // 光路点统一用 GMT，保证所有点的时间轴下标一致
   return multiCoordUrl(FORECAST_URL, coords, {
     timezone: 'GMT',
@@ -264,15 +282,9 @@ function valueAt(sample, baseVar, model, timeIndex) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-/** 多模型按权重加权；某模型缺测时按其余模型权重归一。 */
-function weightedModelValue(sample, baseVar, timeIndex) {
-  let sum = 0;
-  let wsum = 0;
-  for (const m of MODELS) {
-    const v = valueAt(sample, baseVar, m, timeIndex);
-    if (v !== null) { sum += v * MODEL_WEIGHTS[m]; wsum += MODEL_WEIGHTS[m]; }
-  }
-  return wsum > 0 ? sum / wsum : null;
+/** 取单一数据源在某个时刻的字段值；不跨模型平均。 */
+function sourceValue(sample, baseVar, model, timeIndex) {
+  return valueAt(sample, baseVar, model, timeIndex);
 }
 
 /** 在方位角表里按容差找最近下标，避免浮点误差让整条光路被静默丢弃。 */
@@ -320,24 +332,13 @@ export function visibilityFromAod(aod550, relativeHumidity) {
 }
 
 /**
- * 当前天气的中文描述。
- *
- * 由三套模型的总云量与降水的均值判定，不依赖单一模型的天气代码：
+ * 当前天气的中文描述，只使用主数据源（或本次实际使用的备用源）。
  * 云量 > 80% 阴，50%~80% 多云，20%~50% 少云，< 20% 晴。
  */
-export function weatherTextFromModels(sample, timeIndex) {
-  const clouds = [];
-  const rains = [];
-  for (const m of MODELS) {
-    const c = valueAt(sample, 'cloud_cover', m, timeIndex);
-    const p = valueAt(sample, 'precipitation', m, timeIndex);
-    if (c !== null) clouds.push(c);
-    if (p !== null) rains.push(p);
-  }
-  if (!clouds.length) return null;
-  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
-  const cloud = mean(clouds);
-  const rain = rains.length ? mean(rains) : 0;
+export function weatherTextForModel(sample, timeIndex, model = PRIMARY_MODEL) {
+  const cloud = valueAt(sample, 'cloud_cover', model, timeIndex);
+  const rain = valueAt(sample, 'precipitation', model, timeIndex) ?? 0;
+  if (cloud === null) return null;
   if (rain >= 0.5) return '雨';
   if (rain > 0.05) return '零星小雨';
   if (cloud > 80) return '阴';
@@ -513,9 +514,9 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
     const aodP = fetchJson(aodUrl(latitude, longitude), { timeoutMs: AOD_MAX_WAIT_MS, signal: ctrl.signal })
       .catch(() => null);
 
-    // 三套模型各自独立请求：任意一家超时 / 429 / 上游缺数据都只丢掉自己，
-    // 其余模型继续参与光路积分；全部失败才向上抛错。
-    const modelP = Promise.allSettled(MODELS.map(async (model) => {
+    // 主数据源：ECMWF IFS 025。观测点与光路都取同一源、同一时刻；
+    // 只有主源失败时才单独请求备用 GFS，绝不混合两个源的数据。
+    const fetchOneModel = async (model) => {
       const [siteRes, rayRes] = await Promise.all([
         fetchJson(siteUrl(latitude, longitude, [model]), {
           signal: ctrl.signal, timeoutMs: MODEL_TIMEOUT_MS,
@@ -529,13 +530,36 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
       if (typeof siteRes?.utc_offset_seconds !== 'number' || !Array.isArray(siteRes?.hourly?.time)) {
         throw new Error(`${MODEL_LABELS[model]} 没有返回逐小时数据`);
       }
+      const h = siteRes?.hourly || {};
+      if (!Array.isArray(h.cloud_cover_low) || !Array.isArray(h.cloud_cover_mid) || !Array.isArray(h.cloud_cover_high)) {
+        throw new Error(`${MODEL_LABELS[model]} 缺少分层云量字段`);
+      }
       if (rayCoords.length && !Array.isArray(rayRes)) {
         throw new Error(`${MODEL_LABELS[model]} 没有返回光路数据`);
       }
       return { model, site: siteRes, ray: rayRes };
-    }));
+    };
 
-    const [settled, terrain, aq] = await Promise.all([
+    const modelP = (async () => {
+      let primaryError = null;
+      try {
+        const primary = await fetchOneModel(PRIMARY_MODEL);
+        return { ...primary, isBackup: false, primaryError: null };
+      } catch (err) {
+        if (ctrl.signal.aborted) throw err;
+        primaryError = err;
+      }
+      try {
+        const backup = await fetchOneModel(BACKUP_MODEL);
+        return { ...backup, isBackup: true, primaryError };
+      } catch (err) {
+        if (ctrl.signal.aborted) throw err;
+        const msg = primaryError?.message || err?.message || '未知错误';
+        throw new Error(`主数据源 ECMWF 与备用 GFS 都不可用（${msg}）`);
+      }
+    })();
+
+    const [modelResult, terrain, aq] = await Promise.all([
       modelP, terrainP,
       Promise.race([aodP, new Promise((r) => setTimeout(() => r(null), AOD_FIRST_PAINT_MS))]),
     ]);
@@ -545,23 +569,16 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
       err.name = 'AbortError';
       throw err;
     }
-    const fulfilled = settled
-      .filter((r) => r.status === 'fulfilled')
-      .map((r) => r.value);
-    if (!fulfilled.length) {
-      const firstErr = settled.find((r) => r.status === 'rejected')?.reason;
-      throw firstErr || new Error('三套气象模型都没有返回可用数据');
-    }
+    const { model, site: siteRes, ray: rayRes, isBackup, primaryError } = modelResult;
 
-    const site = mergeSiteModels(fulfilled.map((f) => ({ model: f.model, data: f.site })));
+    const site = mergeSiteModels([{ model, data: siteRes }]);
     const ray = rayCoords.length
-      ? mergeRayModels(fulfilled.map((f) => ({ model: f.model, data: f.ray })), rayCoords)
+      ? mergeRayModels([{ model, data: rayRes }], rayCoords)
       : [];
     if (typeof site?.utc_offset_seconds !== 'number' || !Array.isArray(site?.hourly?.time)) {
       throw new Error('气象接口没有返回逐小时数据');
     }
 
-    const okModels = fulfilled.map((f) => f.model);
     const bundle = {
       latitude, longitude,
       utcOffsetHours: site.utc_offset_seconds / 3600,
@@ -571,8 +588,12 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
       terrain,
       terrainCoords,
       aq,
-      availableModels: okModels,
-      failedModels: MODELS.filter((m) => !okModels.includes(m)),
+      sourceModel: model,
+      sourceLabel: MODEL_LABELS[model],
+      isBackup: !!isBackup,
+      primaryFailure: primaryError ? String(primaryError.message || primaryError) : null,
+      availableModels: [model],
+      failedModels: isBackup ? [PRIMARY_MODEL] : [],
       aodPending: !aq,
       fromCache: false,
       fetchedAt: Date.now(),
@@ -606,12 +627,18 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
       cleanup();
       return { ...staleHit, fromCache: true, aodReady: Promise.resolve(true) };
     }
-    // 秒出旧缓存；后台静默刷新（完成后再写入缓存供下次使用）
-    network().catch(() => {}).finally(() => {
+    // 秒出旧缓存；后台静默刷新，并把刷新结果通过 refreshPromise 交给界面更新。
+    const refreshPromise = network();
+    refreshPromise.catch(() => {}).finally(() => {
       if (activeCtrl.get(siteKey) === ctrl) activeCtrl.delete(siteKey);
       if (signal) signal.removeEventListener('abort', onAbort);
     });
-    return { ...staleHit, fromCache: true, aodReady: Promise.resolve(true) };
+    return {
+      ...staleHit,
+      fromCache: true,
+      aodReady: Promise.resolve(true),
+      refreshPromise: refreshPromise.catch(() => null),
+    };
   }
 
   try {
@@ -626,7 +653,15 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
  */
 export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   const { site, rays, terrain, terrainCoords, azimuths, utcOffsetHours } = bundle;
+  const sourceModel = bundle.sourceModel && bundle.site?.hourly?.[`cloud_cover_low_${bundle.sourceModel}`]
+    ? bundle.sourceModel
+    : PRIMARY_MODEL;
+  const sourceLabel = MODEL_LABELS[sourceModel] || sourceModel;
   const warnings = [];
+  if (bundle.isBackup) {
+    const why = bundle.primaryFailure ? `（${bundle.primaryFailure}）` : '';
+    warnings.push(`ECMWF 主数据源不可用${why}，本时段全部使用备用 GFS 数据，仅供参考`);
+  }
 
   // 观测点的时间轴是当地时间，光路点与 AOD 是 GMT
   const localKey = new Date(whenUtc.getTime() + utcOffsetHours * 3600e3);
@@ -721,42 +756,41 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   const curTemp = num(cur.temperature_2m);
   const curHumidity = num(cur.relative_humidity_2m);
   const curWindKmh = num(cur.wind_speed_10m);
-  const humidity = curHumidity ?? weightedModelValue(site, 'relative_humidity_2m', ci);
-  const gfsVisibilityM = valueAt(site, 'visibility', 'gfs_seamless', ci);
+  const humidity = curHumidity ?? sourceValue(site, 'relative_humidity_2m', sourceModel, ci);
+  const modelVisibilityM = sourceValue(site, 'visibility', sourceModel, ci);
   // AQI 用美国 EPA 指数（us_aqi），欧洲指数（european_aqi）的 44 不能标成「中等」。
   const aqNow = bundle.aq?.hourly?.us_aqi;
   const pmNow = bundle.aq?.hourly?.pm2_5;
-  // AQI 与微气候的其它字段都取「当前小时」。旧版用 aqIndex（事件时刻的 GMT 小时），
-  // 明早/明晚的事件可能落在 AQ 的 72 小时窗口边缘或形状不同的时间轴上，
-  // 导致 AQI 恒为 null（实测广州塔 climate.aqi = null）。
-  // AQ 请求用 timezone=GMT，时间字符串是 GMT 小时（无 Z）。
-  // nowKey 是当地小时，不能直接拿来索引 AQ 数组——必须用 GMT 的当前小时。
+  // AQI 与微气候的其它字段都取「当前小时」；AQ 时间轴是 GMT，用 GMT 当前小时索引。
+  const estimatedVisibilityKm = visibilityFromAod(aodNow, humidity === null ? null : humidity / 100);
   const climate = {
-    temperatureC: curTemp ?? weightedModelValue(site, 'temperature_2m', ci),
-    weatherText: weatherTextFromModels(site, ci),
+    temperatureC: curTemp ?? sourceValue(site, 'temperature_2m', sourceModel, ci),
+    weatherText: weatherTextForModel(site, ci, sourceModel),
     humidity,
     windSpeedMs: (() => {
-      const v = curWindKmh ?? weightedModelValue(site, 'wind_speed_10m', ci);
+      const v = curWindKmh ?? sourceValue(site, 'wind_speed_10m', sourceModel, ci);
       return v === null ? null : v / 3.6;
     })(),
-    visibilityKm: visibilityFromAod(aodNow, humidity === null ? null : humidity / 100),
-    gfsVisibilityM,
+    visibilityKm: modelVisibilityM !== null ? modelVisibilityM / 1000 : estimatedVisibilityKm,
+    visibilitySource: modelVisibilityM !== null ? 'model' : 'aod-estimate',
+    gfsVisibilityM: modelVisibilityM,
     aqi: Array.isArray(aqNow) && aqCi >= 0 && typeof aqNow[aqCi] === 'number' ? aqNow[aqCi] : null,
     pm25: Array.isArray(pmNow) && aqCi >= 0 && typeof pmNow[aqCi] === 'number' ? pmNow[aqCi] : null,
   };
 
-  // ---- 三套模型各自的光路点
+  // ---- 当前使用的单一数据源的光路点
   const modelPoints = {};
-  for (const model of MODELS) {
+  let missingPoints = 0;
+  {
     let anyCloud = false;
-    let missingPoints = 0;
+    const model = sourceModel;
     const pts = points.map((p) => {
       const idx = p.sample === site ? timeIndex : gmtIndex(p.sample, whenUtc);
       const cl = idx >= 0 ? valueAt(p.sample, 'cloud_cover_low', model, idx) : null;
       const cm = idx >= 0 ? valueAt(p.sample, 'cloud_cover_mid', model, idx) : null;
       const ch = idx >= 0 ? valueAt(p.sample, 'cloud_cover_high', model, idx) : null;
       if (cl !== null || cm !== null || ch !== null) anyCloud = true;
-      // 缺测点不能静默当 0（无云透光）：缺的层按满云保守代入，并标记降级提示。
+      // 缺测点不能当 0（无云透光）：缺的层按满云保守代入，并明确标记降级。
       const degraded = cl === null || cm === null || ch === null;
       if (degraded) missingPoints += 1;
       const pct = (v) => Math.max(0, Math.min(1, (v ?? 100) / 100));
@@ -771,42 +805,61 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
     });
     modelPoints[model] = anyCloud ? pts : null;
     if (!anyCloud) {
-      warnings.push(bundle.failedModels?.includes(model)
-        ? `${MODEL_LABELS[model]} 请求超时或限流，本次未纳入综合分`
-        : `${MODEL_LABELS[model]} 未返回可用的光路云量`);
+      warnings.push(`${sourceLabel} 未返回可用的光路云量`);
     } else if (missingPoints > 0) {
-      warnings.push(`${MODEL_LABELS[model]} 有 ${missingPoints} 个光路点云量缺测，已按满云保守估计`);
+      warnings.push(`${sourceLabel} 有 ${missingPoints} 个光路点云量缺测，已按满云保守估计`);
     }
   }
-  const availableModels = MODELS.filter((m) => !!modelPoints[m]);
-  const unavailableModels = MODELS.filter((m) => !modelPoints[m]);
+  const availableModels = modelPoints[sourceModel] ? [sourceModel] : [];
+  const unavailableModels = modelPoints[sourceModel] ? [] : [sourceModel];
+  const totalPoints = points.length;
+  const cloudCoverage = modelPoints[sourceModel]
+    ? Math.max(0, Math.min(1, 1 - missingPoints / Math.max(1, totalPoints)))
+    : 0;
+  const terrainAvailable = Array.isArray(elev) && elev.length === terrainCoords.length;
+  if (aodSource !== 'cams') {
+    warnings.push(bundle.aodPending
+      ? '气溶胶数据仍在加载，当前按典型 AOD 0.15 估算，颜色与能见度参考性下降'
+      : '气溶胶数据未取到，当前按典型 AOD 0.15 估算，颜色与能见度参考性下降');
+  }
 
   return {
     latitude: bundle.latitude,
     longitude: bundle.longitude,
     utcOffsetHours,
     timeIndex,
+    sourceModel,
+    sourceLabel,
+    sourceShortLabel: MODEL_SHORT_LABELS[sourceModel] || sourceModel,
+    sourceResolution: SOURCE_INFO[sourceModel]?.resolution || '',
+    isBackup: !!bundle.isBackup,
+    primaryFailure: bundle.primaryFailure || null,
     elevationM: site.elevation ?? originElevationM,
     originElevationM,
     horizonDeg,
     dipDeg: dipAngleDeg(originElevationM),
     blockingDistanceKm,
+    terrainAvailable,
     aod,
     aodSource,
     aodPending: bundle.aodPending,
-    pressureHpa: (() => {
-      for (const m of [...availableModels, ...MODELS]) {
-        const v = valueAt(site, 'surface_pressure', m, timeIndex);
-        if (v !== null) return v;
-      }
-      return null;
-    })(),
+    pressureHpa: valueAt(site, 'surface_pressure', sourceModel, timeIndex),
     climate,
     modelPoints,
     availableModels,
     unavailableModels,
+    dataQuality: {
+      cloudCoverage,
+      missingPoints,
+      totalPoints,
+      aodAvailable: aodSource === 'cams',
+      terrainAvailable,
+      isBackup: !!bundle.isBackup,
+    },
     warnings,
     fromCache: !!bundle.fromCache,
+    fetchedAt: bundle.fetchedAt || Date.now(),
+    refreshPromise: bundle.refreshPromise || null,
   };
 }
 

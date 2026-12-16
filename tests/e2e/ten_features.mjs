@@ -102,22 +102,21 @@ for (const [tag, vw, vh, touch] of [['desktop', 1440, 900, false], ['mobile', 39
       `${items.length} 项 [${items.join(' | ')}] 裁切=${cap?.cut}`);
   }
 
-  // ---------- 功能 5：三模型对比分 ----------
+  // ---------- 功能 5：单主数据源与数据依据 ----------
   {
     const r = await page.evaluate(() => {
-      const rows = [...document.querySelectorAll('.model-row, .model')].map((el) => {
-        const name = el.querySelector('.model-name')?.textContent?.trim();
-        const score = el.querySelector('.model-score')?.textContent?.trim();
-        return { name, score };
-      });
-      const diag = document.querySelector('.diagnosis')?.textContent?.trim().slice(0, 60);
-      return { rows, diag };
+      const oldModels = document.querySelectorAll('.model-row, #models .model').length;
+      const badge = document.getElementById('models-online')?.textContent?.trim() || '';
+      const prov = document.querySelector('.data-provenance')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+      const verdict = document.querySelector('.verdict-index')?.textContent?.trim() || '';
+      return { oldModels, badge, prov, verdict };
     });
-    const names = r.rows.map((x) => x.name).join(',');
-    const ok = /ECMWF/.test(names) && /ICON/.test(names) && /GFS/.test(names)
-      && r.rows.every((x) => x.score && /^\d+$/.test(x.score));
-    rec(`F5-${tag}`, '三模型对比分', ok,
-      `模型=[${r.rows.map((x) => `${x.name}=${x.score}`).join(', ')}] 诊断="${r.diag || ''}"`);
+    const ok = r.oldModels === 0
+      && /ECMWF/.test(r.badge)
+      && /ecmwf/i.test(r.prov) && /数据时间/.test(r.prov)
+      && /观赏指数\s*\d+\s*\/100/.test(r.verdict);
+    rec(`F5-${tag}`, '单主数据源与数据依据', ok,
+      `旧模型卡=${r.oldModels} 徽标="${r.badge}" 指数="${r.verdict}" 依据="${r.prov.slice(0, 80)}"`);
   }
 
   // ---------- 功能 6：晨昏时间轴 ----------
