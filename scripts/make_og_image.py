@@ -1,10 +1,11 @@
 """生成 1200×630 社交分享预览图 web/assets/og-image.png（微信 / Discord / X 通用）。
 
 用法：python scripts/make_og_image.py
-依赖：Pillow（PIL），Windows 字体微软雅黑。纯 PIL 生成，文字与弧线边缘干净。
+依赖：Pillow（PIL）；自动探测系统中文字体，也可用环境变量 AFTERGLOW_FONT_BOLD / AFTERGLOW_FONT_REG / AFTERGLOW_FONT_EN 指定。纯 PIL 生成，文字与弧线边缘干净。
 """
 from pathlib import Path
 import math
+import os
 import random
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -15,9 +16,39 @@ W, H = 1200, 630
 S = 1
 CW, CH = W * S, H * S
 
-FONT_BOLD = r"C:\Windows\Fonts\msyhbd.ttc"
-FONT_REG = r"C:\Windows\Fonts\msyh.ttc"
-FONT_EN = r"C:\Windows\Fonts\segoeuib.ttf"
+
+def _pick_font(env_name, win_name, linux_candidates, mac_candidates):
+    override = os.environ.get(env_name)
+    if override and Path(override).is_file():
+        return override
+    windir = os.environ.get("WINDIR")
+    if windir:
+        candidate = Path(windir) / "Fonts" / win_name
+        if candidate.is_file():
+            return str(candidate)
+    for candidate in list(linux_candidates) + list(mac_candidates):
+        if Path(candidate).is_file():
+            return candidate
+    raise FileNotFoundError(f"未找到字体 {win_name}，请设置环境变量 {env_name}")
+
+
+FONT_BOLD = _pick_font(
+    "AFTERGLOW_FONT_BOLD", "msyhbd.ttc",
+    ["/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+     "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"],
+    ["/System/Library/Fonts/PingFang.ttc"],
+)
+FONT_REG = _pick_font(
+    "AFTERGLOW_FONT_REG", "msyh.ttc",
+    ["/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"],
+    ["/System/Library/Fonts/PingFang.ttc"],
+)
+FONT_EN = _pick_font(
+    "AFTERGLOW_FONT_EN", "segoeuib.ttf",
+    ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
+    ["/System/Library/Fonts/Supplemental/Arial Bold.ttf"],
+)
 
 
 def font(path, size):

@@ -1,19 +1,26 @@
 {
   "name": "afterglow",
   "version": "1.0.0",
-  "description": "**朝霞与晚霞预报引擎。** 从 15 个数据中心的数值预报出发，用物理驱动的辐射传输与云层几何模型，推演任意地点的朝霞与晚霞 —— 会是什么颜色、值不值得出门、几点出门。",
+  "description": "afterglow 朝霞与晚霞物理预报引擎：Python/JS 同源对拍、入口对齐与 Playwright 端到端检查",
   "main": "index.js",
   "directories": {
     "test": "tests"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node parity/entry_alignment.mjs",
+    "test:e2e": "node e2e/round2.mjs"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sysyqy/afterglow.git"
   },
-  "keywords": [],
+  "keywords": [
+    "afterglow",
+    "sunset",
+    "sunrise",
+    "meteorology",
+    "maplibre-gl"
+  ],
   "author": "",
   "license": "ISC",
   "type": "commonjs",

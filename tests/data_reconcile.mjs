@@ -156,11 +156,11 @@ for (const [f, unit] of unitChecks) {
 // 索引命中逻辑：代码里怎么把"日落时刻"变成 hourly 下标？
 p();
 p('  代码侧的索引命中方式（weather.js 的 valueAt / slots.js）：');
-p('    见 data-auditor 子代理的核查报告');
+p('    见 data-auditor 的核查报告');
 
 // ============ 5. 代码里的期望单位 ============
 p();
 p('=== 5. 代码侧期望单位（从源码 grep）===');
-p('  （由子代理 data-auditor 详细核查，这里只看 weather.js 的请求参数）');
+p('  （由 data-auditor 详细核查，这里只看 weather.js 的请求参数）');
 
 console.log(out.join('\n'));

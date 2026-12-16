@@ -1,6 +1,6 @@
 # afterglow 算法参考
 
-本文是 [README](../README.md)「算法总览」章的展开版：逐个模块给出函数签名、公式推导、常量表与实测数值。所有数字均来自当前代码与测试输出（2026-12-16），不来自记忆或二手资料。
+本文是 [README](../README.md) 的算法配套参考：逐个模块给出函数签名、公式推导、常量表与实测数值，覆盖太阳位置、大气光学、400 km 球面光路、三模型共识、数据层与三维星空。所有数字来自当前代码与测试输出（2026-12）。
 
 > 约定：角度单位「度」除非另行标注；距离单位 km；时间在内部一律 UTC，展示层才按 `utcOffsetHours` 平移。
 
@@ -46,7 +46,7 @@ Python 侧 `src/afterglow/{astro,optics,physics,clouds,scoring,data}` 与 JS 逐
 
 ---
 
-## 1. 太阳位置（`astro.js` / `astro/solar.py`）
+## 1. 太阳位置（`web/js/core/astro.js` / `src/afterglow/astro/solar.py`）
 
 ### 1.1 时间
 
@@ -283,9 +283,21 @@ cloudLightColor(atm, cloudHeightKm, sunElevDeg):
 | `REFRACTION_FACTOR` | 1.17 | 等效地球半径系数 |
 | `EARTH_RADIUS_KM` | 6371.0 | 地球半径 |
 
-### 3.2 光路采样
+### 3.2 光路采样与球面光束高度
 
-`RAY_DISTANCES_KM = [0, 35, 85, 150, 225, 310, 395]`（7 点）。`TERRAIN_DISTANCES_KM = [0.5, 1.5, 3, 5, 8, 12, 17, 23, 30, 40, 50]`（11 点）。远点由 `destinationPoint(lat, lon, az, d)` 反算，`deriveSite` 用接口返回坐标重算 `haversineKm` 后按距离排序。
+`RAY_DISTANCES_KM = [0, 35, 85, 150, 225, 310, 395]`（7 点）。`TERRAIN_DISTANCES_KM = [0.5, 1.5, 3, 5, 8, 12, 17, 23, 30, 40, 50]`（11 点）。远点由 `destinationPoint(lat, lon, az, d)` 反算（球面大圆终点），`deriveSite` 用接口返回坐标重算 `haversineKm` 后按距离排序。
+
+光束高度使用球面切线公式，不做平面近似。观测点太阳高度角 `h`、地形遮挡仰角 `α`、沿太阳方位距离 `d`：
+
+```text
+α' = clamp(α, -HORIZON_ALPHA_MAX_DEG, +HORIZON_ALPHA_MAX_DEG)   HORIZON_ALPHA_MAX_DEG = 3.0°
+d' = min(max(d, 0), 0.999 R)                                  R = 6371.0 km
+h' = (h - α') + (d' / R) · (180° / π)
+rayHeightKm(h, d, α) = 0                                     当 h' ≥ 0
+                     = R · (1 / cos|h'| - 1)                 当 h' < 0
+```
+
+`σ = 1.17` 的等效地球半径只用于地形俯角与高程投影，云层光束高度保持 `R = 6371.0 km` 与云底/云顶高度同在海平面坐标系；`h' ≥ 0` 时地面已受阳光直射，返回 0 表示不再有云层遮挡。地形仰角 `α > 0` 等效于把太阳高度角降低 `α`，高处观测的负俯角 `α < 0` 则延迟光束离开低空。
 
 ### 3.3 单段透射率
 
@@ -305,8 +317,8 @@ T = exp(−tau)
 ### 3.4 主积分 `raymarch`
 
 ```text
-points 排序（按 distanceKm）→ 每点：
-  h = rayHeightKm(sunElev, d, alpha)
+points 按 distanceKm 升序 → 每点：
+  h = rayHeightKm(sunElev - alpha, d, 0)   # 等价于 3.2 节公式，alpha 先夹到 ±3°
   segT = segmentTransmittance(low, mid, high, precip, h)
   t *= segT；记录 segments[i] = {distanceKm, rayHeightKm, transmittance, cloudLow, cloudMid, cloudHigh, precip}
 
@@ -427,14 +439,16 @@ rgb = c·k
 
 ### 5.1 请求
 
-| 请求 | 端点 | 关键参数 |
-|---|---|---|
-| 观测点 | `api.open-meteo.com/v1/forecast` | `timezone=auto`, `forecast_days=3`, 11 个 hourly 变量, `models=ecmwf_ifs025,icon_seamless,gfs_seamless` |
-| 光路远点 | 同上（多坐标） | `timezone=GMT`, `forecast_days=3`, 4 个 hourly 变量 |
-| 地形 | `api.open-meteo.com/v1/elevation` | 23 个坐标 |
-| AOD | `air-quality-api.open-meteo.com/v1/air-quality` | `timezone=GMT`, `forecast_days=3`, `aerosol_optical_depth,pm2_5,european_aqi` |
+观测点与光路按模型拆分，共 3 × 2 + 2 = 8 个独立请求；任何单个模型超时或限流只丢弃该模型，其余模型继续完成光路与评分。
 
-超时：普通 10 s，AOD 5 s，Capabilities 25 s，Nominatim 3.5 s，Photon 5 s；429 退避 1.5 s 重试一次；`AOD_FIRST_PAINT_MS = 1200`；缓存 TTL 20 分钟、localStorage 最多 5 条（key `afterglow.site-cache.v2`）。
+| 请求 | 端点 | 数量 | 关键参数 |
+|---|---|---|---|
+| 观测点（单模型） | `api.open-meteo.com/v1/forecast` | 3 | `timezone=auto`, `forecast_days=3`, `current=temperature_2m,relative_humidity_2m,wind_speed_10m`, 10 个 hourly 变量，`models=<单模型>` |
+| 光路远点（单模型） | 同上（多坐标） | 3 | 2 个方位 × 6 个远点 = 12 个坐标，`timezone=GMT`, `forecast_days=3`, `cloud_cover_low/mid/high` 与 `precipitation`, `models=<单模型>` |
+| 地形 | `api.open-meteo.com/v1/elevation` | 1 | 观测点 + 2 个方位 × 11 个地形点 = 23 个坐标 |
+| AOD | `air-quality-api.open-meteo.com/v1/air-quality` | 1 | `timezone=GMT`, `forecast_days=3`, `aerosol_optical_depth,pm2_5,european_aqi,us_aqi` |
+
+超时：普通 10 s，单模型 7 s，AOD 最长 5 s，Capabilities 25 s，Nominatim 3.5 s，Photon 5 s；429 退避 1.5 s 重试一次。`Promise.allSettled` 合并三模型，返回 `availableModels / failedModels`，全部失败才抛错；界面据此显示「2/3 模型在线」并列出失败模型原因。`AOD_FIRST_PAINT_MS = 1200`，未返回时先按缺省值出分，到位后静默补算。缓存 TTL 20 分钟，SWR 最长旧缓存 24 小时，localStorage 最多 5 条（key `afterglow.site-cache.v2`）；`aodPending` 的缓存不直接复用，新鲜期的完整缓存直接返回，离线时跳过后台刷新。
 
 ### 5.2 时区索引
 
@@ -463,15 +477,17 @@ horizonDeg = max(dipDeg, max_i alpha_i)
 
 ---
 
-## 6. 地图与星空
+## 6. 地图、天色与星空
 
-- MapLibre GL JS 6.22.0，`setProjection({type:'globe'})`，中心 `[105,20]`，zoom 1.6，min 0.5、max 18。
-- 底图 Esri World Imagery maxzoom 18；OpenFreeMap 矢量地名/边界；中文名 `coalesce(name:zh, name)` 去重。
-- 昼夜明暗：`afterglow-night://v<token>/{z}/{x}/{y}`，`renderNightTile` 逐像素，`k = clamp((3 − h)/9, 0, 1)`，`rgb(2,6,18)`，alpha `k×150`，`maxzoom 5`，`NIGHT_REFRESH_MS = 15 min`。
-- 射线 `setRay(lat, lon, az, 400)`，`RAY_MIN_ZOOM = 9`，线 `#FF8A3D`，虚线 `[2,2]`。
-- 卫星：GIBS WMTS，Himawari-9 / GOES-East / GOES-West Band 13 Clean Infrared，z ≤ 6，`latLimit = 76`，`raster-opacity 0.62`，Capabilities 30 分钟缓存，时间戳解析失败按今天/昨天/两天前探测。
-- 星空：mulberry32 固定种子，3400 颗，`N(<m) ∝ 10^(0.5m)`，银纬 ±9° 高斯 + 银心 ±40° 加密；银道面 130 云团 + 14 银核 + 46 尘埃带；方位等距投影 `r = (90 − alt)/90 · R`，`R = 0.52·max(w,h)`。
-- 月球：Meeus 第 47 章截断级数（表 47.A/47.B 各前 60 项 + A1/A2/A3 附加项）；`elongation = acos(cos β cos Δλ)`，`illumination = (1 − cos elongation)/2`，`phase = elongation/360`；视差 `asin(R/d)`；折射 Sæmundsson；亮面朝向太阳屏幕方向，终结线椭圆半轴 `R·|cos elongation|`。
+- **地图引擎**：MapLibre GL JS 6.22.0 本地托管于 `web/vendor/maplibre/`（`maplibre-gl.mjs` + `maplibre-gl-worker.mjs` + CSS），不依赖外部 CDN；`setProjection({type:'globe'})`，初始中心 `[105, 20]`、zoom 1.6，`minZoom 0.5`、`maxZoom 18`，俯仰上限 52°。
+- **底图**：Esri World Imagery 卫星影像 `maxzoom 18`；OpenFreeMap 矢量地名/边界；中文名优先 `name:zh`，按 `/`、`;`、`·` 取首段并用内置对照表补译，过滤 `maritime=1` 海上边界。底图风格支持 `satellite / dark / terrain`，只改影像瓦片与栅格调色。
+- **大气边缘**：`setSky` 的 `sky-color` 透明（`rgba(6,11,24,0)`），`horizon-color` 为 0.62 透明度细蓝，`fog-color` 0.14，`atmosphere-blend` 随 zoom `0→0.5, 4→0.30, 7→0.10, 9→0`，避免地球外围出现暗色遮罩。
+- **昼夜明暗**：`afterglow-night://v<token>/{z}/{x}/{y}`，`nightTileRGBA` 逐像素计算，固定 64×64 交给 GPU 线性插值；`sin h = sin φ sin δ + cos φ cos δ cos(λ − λ_s)`，`k = clamp((3 − h)/9, 0, 1)`，`rgb(2,6,18)`，alpha `round(k×150)`，`maxzoom 5`，`NIGHT_REFRESH_MS = 15 min`，拖动时间轴时立即重算。
+- **射线**：`setRay(lat, lon, az, 400)` 沿大圆生成 64 段折线，`RAY_MIN_ZOOM = 9`，线 `#FF8A3D`，虚线 `[2,2]`。
+- **卫星云图**：GIBS WMTS Band 13 Clean Infrared，Himawari-9 / GOES-East / GOES-West 按经度择一，`z ≤ 6`、`latLimit = 76°`、默认透明度 0.62；Capabilities 缓存 30 分钟，成像时刻生成最近 2 小时 5 帧（30 分钟步长），每 900 ms 循环播放；透明度滑块范围 20%–100%，同时作用于栅格层与欧洲/非洲 Open-Meteo 5×5 云量格点兜底层。欧洲与非洲无静止卫星层时显示明确说明，不请求空瓦片。
+- **连续天色**：`tintAt(h, surface)` 在 8 个锚点（`h = -18, -12, -6, -3, 0, 4, 10, 30`）上对 `accent / bgStart / bgEnd / glow` 各通道做单调三次 Hermite（PCHIP）插值，写出 `--tint-accent / --tint-bg-start / --tint-bg-end / --tint-glow` 四个 CSS 注册变量；`--accent / --glow / --accent-soft` 为别名，由 `tint.css` 的 `@property` 过渡负责平滑。
+- **WebGL 星空**：固定种子程序化星表 7000 颗（星等累积分布 `N(<m) ∝ 10^(0.5m)`）加约 1.6 万银河微粒与暗尘带，合计 26774 个点一次性上传 GPU；顶点着色器用银道坐标 J2000 旋转矩阵与 MapLibre 真实相机经纬度、缩放、俯仰、方位、垂直 FOV、主点 `centerPx()` 做球面透视投影，逐帧跟随拖动/缩放，无等距方位鱼眼、无松手重建。`zoom ≥ 10` 隐藏星空，浅色主题降低星点亮度。
+- **月球**：Meeus 第 47 章截断级数（表 47.A/47.B 各前 60 项 + A1/A2/A3 附加项）；`elongation = acos(cos β cos Δλ)`，`illumination = (1 − cos elongation)/2`，`phase = elongation/360`；视差 `asin(R/d)`；折射 Sæmundsson；亮面朝向太阳屏幕方向，终结线椭圆半轴 `R·|cos elongation|`。
 
 ---
 
@@ -492,7 +508,7 @@ score = 100 × exp(Σ w_i ln(max(f_i, 1e-4)))
 | 地面湿度 | 0.08 | 梯形 0.15 / 0.35–0.65 / 0.92 |
 | 天气型 | 0.10 | `0.55·ramp(Δp, −2, 6) + 0.45·band(rh700, 0.30, 0.55, 0.90, 1.0)` |
 
-鲜艳度：`lit.vividness × (0.45 + 0.55·transparency.score)`；`clouds/geometry.py` 的 `vividness` 公式见 README。该模型当前只用于 Python 侧 `vividness / glow_color / grade`，不决定前端综合分。
+鲜艳度：`lit.vividness × (0.45 + 0.55·transparency.score)`；`clouds/geometry.py` 给出 `vividness` 的完整实现。该模型用于 Python 侧 `vividness / glow_color / grade`，前端综合分由 `core/raymarch.js` + `core/scoring.js` 计算。
 
 ---
 
@@ -500,10 +516,11 @@ score = 100 × exp(Σ w_i ln(max(f_i, 1e-4)))
 
 ```bash
 python scripts/validate_astro.py
-node tests/parity/run_js.mjs /tmp/parity-js.json
-python tests/parity/run_py.py /tmp/parity-js.json
+node tests/parity/run_js.mjs parity-js.json
+python tests/parity/run_py.py parity-js.json
 node tests/parity/entry_alignment.mjs
 node scripts/stamp_assets.mjs --check
+cd tests && npm test
 ```
 
-2026-12-16 实测：23 项断言全过、1013 项对拍全过、28 项入口对齐全过。
+2026-12-16 实测：天文自检 23 项全过、Python/JS 对拍 1021 项全过、入口对齐 28 项全过、资源版本戳校验通过。

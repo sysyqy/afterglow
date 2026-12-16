@@ -1,5 +1,6 @@
 /**
- * 地图部分验收 A1~A11。
+ * 地图部分验收：球面投影、昼夜明暗、机位标点、太阳射线、星空显隐、
+ * 主题切换后的图层保持、侧边栏折叠与搜索框。
  */
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -27,16 +28,16 @@ page.on('response', (r) => {
 });
 
 await page.goto(URL_, { waitUntil: 'load' });
-// MapLibre 从 CDN 加载 5 MB，线上比本地慢；等到 mapCtrl 就绪再测
+// MapLibre 已本地托管在 web/vendor/maplibre/，等地图控制器就绪再测
 await page.waitForFunction(() => !!window.__afterglow?.mapCtrl, { timeout: 45000 });
-await page.waitForTimeout(5000);
+await page.waitForTimeout(4500);
 
-// ============ A2 双视角形态 ============
+// ============ A2 球面投影与初始图层 ============
 const z0 = await page.evaluate(() => {
   const m = window.__afterglow.mapCtrl;
   return {
     zoom: m.zoom(),
-    hasMapLibre: !!window.maplibregl || !!m.maplibregl,
+    hasMapLibre: !!m.maplibregl,
     proj: m.map.getProjection ? (() => {
       try { return JSON.stringify(m.map.getProjection()); } catch { return 'n/a'; }
     })() : 'no-api',
@@ -46,53 +47,44 @@ const z0 = await page.evaluate(() => {
 notes.push(`A2 初始: zoom=${z0.zoom.toFixed(2)} MapLibre=${z0.hasMapLibre} 投影=${z0.proj}`);
 notes.push(`   图层: ${z0.layers.join(', ')}`);
 if (!z0.hasMapLibre) fails.push('A2 没用 MapLibre');
+if (!/globe/i.test(z0.proj)) fails.push(`A2 投影不是 globe：${z0.proj}`);
+for (const id of ['satellite-imagery', 'night-shading', 'site-pin', 'sun-ray']) {
+  if (!z0.layers.includes(id)) fails.push(`A2 缺少当前图层 ${id}`);
+}
 await page.screenshot({ path: path.join(OUT, 'a2-globe-z2.png') });
 
-// 夜半球与晨昏线是否画了（用 queryRenderedFeatures 公开 API，不碰私有 _data）
+// ============ A5 昼夜明暗层（低分辨率栅格 + 自定义协议） ============
 const term = await page.evaluate(() => {
   const m = window.__afterglow.mapCtrl.map;
-  const cnt = (layerId) => {
-    try {
-      if (!m.getLayer(layerId)) return -1;
-      return m.queryRenderedFeatures(undefined, { layers: [layerId] }).length;
-    } catch { return -2; }
-  };
-  // 夜半球格子数：数据源序列化的 MultiPolygon 环数
-  let cellCount = 0;
-  try {
-    const src = m.getSource('night-src');
-    const d = src.serialize ? src.serialize().data : null;
-    if (d && d.features && d.features[0]) {
-      cellCount = d.features[0].geometry.coordinates.length;
-    }
-  } catch { /* 忽略 */ }
+  const layer = m.getLayer('night-shading');
+  const src = m.getStyle().sources['night-shading'];
+  const obsolete = ['night-fill', 'terminator-line', 'sun-subpoint', 'night-src', 'subpoint-src',
+    'esri-light-base', 'esri-dark-base'].filter((id) => m.getLayer(id) || m.getSource(id));
   return {
-    night: cnt('night-fill'),
-    subpoint: cnt('sun-subpoint'),
-    line: cnt('terminator-line'),
-    cellCount,
+    hasLayer: !!layer,
+    layerType: layer?.type || '',
+    tiles: src?.tiles || [],
+    maxzoom: src?.maxzoom ?? null,
+    resampling: m.getPaintProperty('night-shading', 'raster-resampling'),
+    obsolete,
   };
 });
-notes.push(`A5 晨昏线: 夜半球渲染片=${term.night} 分界线渲染片=${term.line} `
-  + `直射点=${term.subpoint}（在背面时为 0，正常） 夜半球格子数=${term.cellCount}`);
-// 直射点可能在地背面（当前视野看不到），所以不强制要求 >0；
-// 数据源里有它就算画对了。
-const hasSubpointData = await page.evaluate(() => {
-  try {
-    const d = window.__afterglow.mapCtrl.map.getSource('subpoint-src').serialize().data;
-    return d && d.features && d.features.length > 0;
-  } catch { return false; }
-});
-if (term.night < 1) fails.push('A5 夜半球暗区没画出来');
-if (term.line < 1) fails.push('A5 晨昏线没画出来');
-if (!hasSubpointData) fails.push('A5 太阳直射点数据源为空');
-if (term.cellCount < 500) fails.push(`A5 夜半球格子只有 ${term.cellCount} 个，应 ≥500`);
+notes.push(`A5 昼夜明暗: layer=${term.hasLayer} type=${term.layerType} `
+  + `tiles=${term.tiles[0] || '-'} maxzoom=${term.maxzoom} resampling=${term.resampling}`);
+if (!term.hasLayer) fails.push('A5 缺少 night-shading 图层');
+if (term.layerType !== 'raster') fails.push(`A5 night-shading 类型应为 raster，实得 ${term.layerType}`);
+if (!term.tiles.some((u) => String(u).startsWith('afterglow-night://'))) {
+  fails.push(`A5 昼夜瓦片未使用 afterglow-night:// 协议：${term.tiles[0] || '空'}`);
+}
+if (term.maxzoom !== 5) fails.push(`A5 昼夜明暗 maxzoom 应为 5，实得 ${term.maxzoom}`);
+if (term.resampling !== 'linear') fails.push(`A5 昼夜明暗 raster-resampling 应为 linear，实得 ${term.resampling}`);
+if (term.obsolete.length) fails.push(`A5 仍残留废弃图层/数据源：${term.obsolete.join(', ')}`);
 
 // 飞到广州塔 z=11 看 2D 平面
 await page.evaluate(() => {
   window.__afterglow.mapCtrl.flyTo(23.1065, 113.3245, 11, 420);
 });
-await page.waitForTimeout(3500);
+await page.waitForTimeout(3200);
 const z1 = await page.evaluate(() => {
   const m = window.__afterglow.mapCtrl;
   return {
@@ -123,52 +115,49 @@ const z2 = await page.evaluate(() => ({
 notes.push(`A7 拉远: zoom=${z2.zoom.toFixed(2)} 星空显示=${z2.starVisible} `
   + `canvas=${JSON.stringify(z2.starCanvas)}`);
 if (!z2.starVisible) fails.push('A7 3D 模式应显示星空');
+if (!z2.starCanvas || z2.starCanvas.w < 1 || z2.starCanvas.h < 1) fails.push('A7 星空画布尺寸异常');
 await page.screenshot({ path: path.join(OUT, 'a7-starfield.png') });
 
-// ============ A3 零闪屏切主题 ============
-const countFeatures = () => page.evaluate(() => {
+// ============ A3 零闪屏切主题：覆盖物与底图状态保持 ============
+const snapshotMap = () => page.evaluate(() => {
   const m = window.__afterglow.mapCtrl.map;
-  const cnt = (id) => {
-    try {
-      if (!m.getLayer(id)) return -1;
-      return m.queryRenderedFeatures(undefined, { layers: [id] }).length;
-    } catch { return -2; }
+  const has = (id) => !!m.getLayer(id);
+  const count = (id) => {
+    const src = m.getSource(id);
+    const d = src?.serialize?.().data;
+    return Array.isArray(d?.features) ? d.features.length : -1;
   };
-  return { ray: cnt('sun-ray'), pin: cnt('site-pin'), term: cnt('night-fill') };
+  const nightSrc = m.getStyle().sources['night-shading'];
+  return {
+    pinLayer: has('site-pin'),
+    rayLayer: has('sun-ray'),
+    nightLayer: has('night-shading'),
+    pinFeatures: count('pin-src'),
+    rayFeatures: count('ray-src'),
+    nightTileCount: (nightSrc?.tiles || []).length,
+    baseStyle: window.__afterglow.mapCtrl.getBaseStyle(),
+    layerCount: m.getStyle().layers.length,
+  };
 });
-const before = await countFeatures();
+const before = await snapshotMap();
 for (let i = 0; i < 3; i++) {
   await page.click('#theme-seg .segmented-btn[data-mode="dark"]');
   await page.waitForTimeout(400);
   await page.click('#theme-seg .segmented-btn[data-mode="light"]');
   await page.waitForTimeout(400);
 }
-const after = await page.evaluate(() => {
-  const m = window.__afterglow.mapCtrl.map;
-  const vis = (id) => {
-    try { return m.getLayoutProperty(id, 'visibility'); } catch { return 'err'; }
-  };
-  const cnt = (id) => {
-    try {
-      if (!m.getLayer(id)) return -1;
-      return m.queryRenderedFeatures(undefined, { layers: [id] }).length;
-    } catch { return -2; }
-  };
-  return {
-    ray: cnt('sun-ray'),
-    pin: cnt('site-pin'),
-    term: cnt('night-fill'),
-    lightBase: vis('esri-light-base'),
-    darkBase: vis('esri-dark-base'),
-    styleId: m.getStyle().layers.length,
-  };
-});
-notes.push(`A3 切主题 3 次: 射线 ${before.ray}→${after.ray}  标点 ${before.pin}→${after.pin}  `
-  + `晨昏线 ${before.term}→${after.term}`);
-notes.push(`   图层数=${after.styleId} lightBase=${after.lightBase} darkBase=${after.darkBase}`);
-if (after.ray !== before.ray || after.pin !== before.pin || after.term !== before.term) {
-  fails.push('A3 切主题后覆盖物丢失');
+const after = await snapshotMap();
+notes.push(`A3 切主题 3 次: 标点图层=${before.pinLayer}→${after.pinLayer} `
+  + `射线图层=${before.rayLayer}→${after.rayLayer} 昼夜图层=${before.nightLayer}→${after.nightLayer}`);
+notes.push(`   要素数 pin=${before.pinFeatures}→${after.pinFeatures} ray=${before.rayFeatures}→${after.rayFeatures} `
+  + `底图风格=${before.baseStyle}→${after.baseStyle} 图层数=${before.layerCount}→${after.layerCount}`);
+if (!after.pinLayer || !after.rayLayer || !after.nightLayer) fails.push('A3 切主题后覆盖物图层丢失');
+if (after.nightTileCount < 1) fails.push('A3 切主题后昼夜明暗瓦片源丢失');
+if (after.pinFeatures !== before.pinFeatures || after.rayFeatures !== before.rayFeatures) {
+  fails.push('A3 切主题后覆盖物要素数量变化');
 }
+if (after.baseStyle !== before.baseStyle) fails.push('A3 切主题不应改变底图风格');
+if (after.layerCount !== before.layerCount) fails.push('A3 切主题后样式图层数量变化');
 const t200 = tiles.filter((s) => s === 200).length;
 notes.push(`   瓦片请求 ${tiles.length} 个，200=${t200}`);
 await page.screenshot({ path: path.join(OUT, 'a3-after-theme-switch.png') });
@@ -220,7 +209,7 @@ for (const b of bad.slice(0, 6)) notes.push(`   ${b}`);
 
 await browser.close();
 console.log('='.repeat(80));
-console.log('第二轮 A1~A11（地图部分）');
+console.log('地图验收（球面投影 / 昼夜明暗 / 星空 / 主题 / 面板）');
 console.log('='.repeat(80));
 console.log(notes.join('\n'));
 console.log();

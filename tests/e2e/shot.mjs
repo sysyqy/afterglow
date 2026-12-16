@@ -10,7 +10,15 @@ const __dirname = path.dirname(__filename);
 const OUT_DIR = path.join(__dirname, 'baseline');
 const URL_ = process.env.SHOT_URL || 'http://127.0.0.1:8765/';
 const WAIT_MS = Number(process.env.SHOT_WAIT_MS || 12000);
-const SYSTEM_CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+function findSystemChrome() {
+  const roots = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean);
+  for (const root of roots) {
+    const candidate = path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe');
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+const SYSTEM_CHROME = findSystemChrome();
 
 const VIEWPORTS = [
   { name: 'desktop-1440x900', width: 1440, height: 900 },
@@ -46,7 +54,8 @@ async function launchBrowser() {
     return { browser, kind: 'playwright bundled chromium', executablePath: '(playwright managed)' };
   } catch (err) {
     console.log(`[launch] bundled chromium 失败：${err.message.split('\n')[0]}`);
-    console.log('[launch] 退回本机 Chrome');
+    if (!SYSTEM_CHROME) throw err;
+    console.log('[launch] 退回系统 Chrome');
     const browser = await chromium.launch({ executablePath: SYSTEM_CHROME, headless: true });
     return { browser, kind: 'system Google Chrome (executablePath)', executablePath: SYSTEM_CHROME };
   }
