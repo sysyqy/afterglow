@@ -1,0 +1,529 @@
+{
+  "capturedAt": "2026-12-16T21:26:58.022Z",
+  "baseUrl": "http://127.0.0.1:8799/",
+  "commit": "50069fb",
+  "browser": "Chromium headless (Playwright)",
+  "entries": [
+    {
+      "file": "desktop-light.png",
+      "scenario": "首页首屏",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "1440x900",
+      "theme": "light",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "desktop-light-settings.png",
+      "scenario": "设置中心",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "1440x900",
+      "theme": "light",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "desktop-light-workshop.png",
+      "scenario": "导出工坊",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "1440x900",
+      "theme": "light",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "desktop-dark.png",
+      "scenario": "首页首屏",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "desktop-dark-settings.png",
+      "scenario": "设置中心",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "meteor-event.png",
+      "scenario": "流星彩蛋实际出现瞬间",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "zoom": "default 2.2",
+      "waitedSec": 74,
+      "debug": {
+        "enabled": true,
+        "visible": true,
+        "surface": "dark",
+        "reducedMotion": false,
+        "running": true,
+        "active": 1,
+        "peakActive": 1,
+        "totalSpawned": 1,
+        "clusters": 0,
+        "queued": 0,
+        "nextInSec": 3120,
+        "canvasAlpha": 97
+      }
+    },
+    {
+      "file": "mobile-light.png",
+      "scenario": "手机首屏",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "390x844@2x",
+      "theme": "light",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "mobile-light-settings.png",
+      "scenario": "手机设置抽屉",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "390x844@2x",
+      "theme": "light",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "mobile-dark.png",
+      "scenario": "手机深色首屏",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "390x844@2x",
+      "theme": "dark",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "mobile-dark-settings.png",
+      "scenario": "手机深色设置抽屉",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "390x844@2x",
+      "theme": "dark",
+      "zoom": "default 2.2"
+    },
+    {
+      "file": "map-china-z22.png",
+      "scenario": "中国默认 2.2×",
+      "place": "地图视图",
+      "lat": 23.13,
+      "lon": 113.26,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 2.2,
+      "center": [
+        113.26,
+        23.13
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-china-z33.png",
+      "scenario": "中国 1.5× 3.3",
+      "place": "地图视图",
+      "lat": 23.13,
+      "lon": 113.26,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 3.3,
+      "center": [
+        113.26,
+        23.13
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-china-z44.png",
+      "scenario": "中国 2× 4.4",
+      "place": "地图视图",
+      "lat": 23.13,
+      "lon": 113.26,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 4.4,
+      "center": [
+        113.26,
+        23.13
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-china-z435.png",
+      "scenario": "中国旧阈值 4.35",
+      "place": "地图视图",
+      "lat": 23.13,
+      "lon": 113.26,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 4.35,
+      "center": [
+        113.26,
+        23.13
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-china-z55.png",
+      "scenario": "中国沿海 5.5",
+      "place": "地图视图",
+      "lat": 23.3,
+      "lon": 113.6,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 5.5,
+      "center": [
+        113.6,
+        23.3
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-china-z66.png",
+      "scenario": "中国 3× 6.6",
+      "place": "地图视图",
+      "lat": 23.13,
+      "lon": 113.26,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 6.6,
+      "center": [
+        113.26,
+        23.13
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-china-z11-max.png",
+      "scenario": "中国最大允许缩放 11",
+      "place": "地图视图",
+      "lat": 23.13,
+      "lon": 113.26,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 11,
+      "center": [
+        113.26,
+        23.13
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-japan-z56.png",
+      "scenario": "日本 5.6",
+      "place": "地图视图",
+      "lat": 35.68,
+      "lon": 139.69,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 5.6,
+      "center": [
+        139.69,
+        35.68
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-europe-z54.png",
+      "scenario": "欧洲 5.4",
+      "place": "地图视图",
+      "lat": 50,
+      "lon": 10,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 5.4,
+      "center": [
+        10,
+        50
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-usa-z54.png",
+      "scenario": "美国 5.4",
+      "place": "地图视图",
+      "lat": 42,
+      "lon": -82.5,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 5.4,
+      "center": [
+        -82.5,
+        42
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-dateline-z35.png",
+      "scenario": "日期变更线 3.5",
+      "place": "地图视图",
+      "lat": 0,
+      "lon": 179.5,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 3.5,
+      "center": [
+        179.5,
+        0
+      ],
+      "project": [
+        720,
+        450
+      ],
+      "bearing": 0,
+      "pitch": 0
+    },
+    {
+      "file": "map-arctic-z22-satellite.png",
+      "scenario": "北极 2.2 · satellite",
+      "place": "北极点附近",
+      "lat": 78,
+      "lon": 10,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 2.2,
+      "raster": "agpolar-sat://tile/{z}/{x}/{y}?d=-47&l=3",
+      "polarDom": false,
+      "layers": 0
+    },
+    {
+      "file": "map-antarctic-z22-satellite.png",
+      "scenario": "南极 2.2 · satellite",
+      "place": "南极点附近",
+      "lat": -75,
+      "lon": 0,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 2.2,
+      "raster": "agpolar-sat://tile/{z}/{x}/{y}?d=-47&l=3",
+      "polarDom": false,
+      "layers": 0
+    },
+    {
+      "file": "map-arctic-z22-dark.png",
+      "scenario": "北极 2.2 · dark",
+      "place": "北极点附近",
+      "lat": 78,
+      "lon": 10,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "dark",
+      "zoom": 2.2,
+      "raster": "agpolar-dark://tile/{z}/{x}/{y}?d=-47&l=3",
+      "polarDom": false,
+      "layers": 0
+    },
+    {
+      "file": "map-antarctic-z22-dark.png",
+      "scenario": "南极 2.2 · dark",
+      "place": "南极点附近",
+      "lat": -75,
+      "lon": 0,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "dark",
+      "zoom": 2.2,
+      "raster": "agpolar-dark://tile/{z}/{x}/{y}?d=-47&l=3",
+      "polarDom": false,
+      "layers": 0
+    },
+    {
+      "file": "map-arctic-z22-terrain.png",
+      "scenario": "北极 2.2 · terrain",
+      "place": "北极点附近",
+      "lat": 78,
+      "lon": 10,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "terrain",
+      "zoom": 2.2,
+      "raster": "agpolar-terrain://tile/{z}/{x}/{y}?d=-47&l=3",
+      "polarDom": false,
+      "layers": 0
+    },
+    {
+      "file": "map-antarctic-z22-terrain.png",
+      "scenario": "南极 2.2 · terrain",
+      "place": "南极点附近",
+      "lat": -75,
+      "lon": 0,
+      "timezone": "UTC+8 设备时区",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "terrain",
+      "zoom": 2.2,
+      "raster": "agpolar-terrain://tile/{z}/{x}/{y}?d=-47&l=3",
+      "polarDom": false,
+      "layers": 0
+    },
+    {
+      "file": "sun-limb-dark.png",
+      "scenario": "夜半球边缘真实太阳投影（模拟时刻）",
+      "place": "模拟 2026-12-17 12:00 UTC 夜半球边缘",
+      "lat": 23.361156861731885,
+      "lon": -162.47129890642555,
+      "timezone": "UTC",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 2.2,
+      "simulatedTime": "2026-12-17T12:00:00.000Z",
+      "sun": {
+        "visible": true,
+        "x": 1131.3,
+        "y": 476.6,
+        "radius": 6.21,
+        "distToCenter": 412.12336994733397,
+        "occluded": false,
+        "f": 0.9564261247989763
+      }
+    },
+    {
+      "file": "sun-guangzhou-dawn.png",
+      "scenario": "广州日出后 20 分钟地球晨昏线（背景太阳按几何不出现在当前视角）",
+      "place": "广州越秀区",
+      "lat": 23.1291,
+      "lon": 113.2644,
+      "timezone": "Asia/Shanghai",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "baseStyle": "satellite",
+      "zoom": 2.2,
+      "simulatedTime": "2026-12-16T23:20:27.941Z",
+      "sun": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 6.21,
+        "distToCenter": 0,
+        "occluded": true,
+        "f": 0
+      }
+    }
+  ],
+  "sunLimbDebug": {
+    "visible": true,
+    "x": 1131.3,
+    "y": 476.6,
+    "radius": 6.21,
+    "distToCenter": 412.12336994733397,
+    "occluded": false,
+    "f": 0.9564261247989763
+  },
+  "sunGuangzhouDebug": {
+    "visible": false,
+    "x": 0,
+    "y": 0,
+    "radius": 6.21,
+    "distToCenter": 0,
+    "occluded": true,
+    "f": 0
+  },
+  "errors": [],
+  "failed": []
+}

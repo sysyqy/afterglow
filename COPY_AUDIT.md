@@ -18,7 +18,7 @@
 | `web/js/services/slots.js` 四时段标签 | 写死 `今早朝霞 / 今晚晚霞 / 明早朝霞 / 明晚晚霞` | 按地点 IANA 时区当日日期动态生成 `今天清晨 · 朝霞`、`今天傍晚 · 晚霞`、`明天清晨 · 朝霞`、`明天傍晚 · 晚霞`；已过去追加 `已结束` | 旧标签无法处理跨时区/跨日/DST，且“今晚”不适用于上午查看；新增 `unit_timezone.mjs` 12 项断言 | `node tests/unit_timezone.mjs` 12/12；core 首屏断言四时段 |
 | `web/js/services/slots.js` / `viewmodel.js` | 已结束与未来状态未区分或仅靠时间推断 | `isPast = when <= now`，标签追加 `已结束`，数据卡显示当地时区 `UTC+8 · Asia/Shanghai` | 避免已过去的时段仍称即将发生 | `unit_timezone.mjs` 已结束/upcoming、东京 vs 檀香山、跨年、极昼极夜用例 |
 | `web/index.html` 数据卡与设置说明 | 三模型/火烧云概率口径；`日月标记` 说明含混 | 主数据源 ECMWF、备用 GFS 整包切换；`外观模式`、`日月标记` 说明区分地图直射点符号与天空太阳本体 | 与单主源实现、太阳/直射点拆分一致 | Playwright core 设置标签断言；`sun.mjs` 直射点文案断言 |
-| `web/js/core/scoring.js` 结论与诊断 | `晴空微霞，没有火烧云`；`今天没有火烧云但有干净的粉紫天际线`；三模型分歧话术 | `晴空微霞，缺少成片的受光云层`；`霞光以干净的粉紫天际线为主`；`预报数据分歧较大` | 模型只能判断观赏条件，不能断言“没有火烧云”；清理旧多模型宣传残留 | `unit_assessment.mjs` 9/9 通过 |
+| `web/js/core/scoring.js` 结论与诊断 | `晴空微霞，没有火烧云`；`今天没有火烧云但有干净的粉紫天际线`；三模型分歧话术 | `晴空微霞，缺少成片的受光云层`；`霞光以干净的粉紫天际线为主`；`有希望，但预报数据存在分歧，出发前先看云图` | 模型只能判断观赏条件，不能断言“没有火烧云”；清理旧多模型宣传残留 | `unit_assessment.mjs` 9/9 通过；Python/JS 对拍 1021/1021 |
 | `web/js/ui/poster-export.js` 纯文本导出 | `综合评分 X / 100` | `观赏指数 X / 100（模型估算）` | 与卡片、JSON 统一称“观赏指数”，强调模型估算 | core 导出复制纯文本断言；`grep 综合评分` 无残留 |
 | `web/assets/og-image.png` + `scripts/make_og_image.py` | `晚霞预报`、`400 KM 光路 · ECMWF / ICON / GFS 独立评分`、`今晚的晚霞值不值得出门？…` | `全球霞光观赏预报`、`ECMWF 主数据源 · 朝霞与晚霞观赏条件`、`查看全球地点日出与日落时段的霞光观赏条件`；底部 `Esri · OpenFreeMap · Open-Meteo` | 社交预览图与页面元数据一致；去掉已废弃三模型和写死今晚 | 重新运行脚本生成 1200×630 PNG 并查看成品 |
 | `docs/algorithm.md` | `isClear` 表格写“没有火烧云”；缓存 key `afterglow.site-cache.v3`；旧三模型对比句 | 改为“缺少成片的受光云层”；缓存 key `afterglow.site-cache.v4`（带 IANA 时区）；说明多模型只保留在离线研究代码 | 与代码实现同步 | 文件检索；`weather.js` 缓存键核对 |
@@ -29,6 +29,15 @@
 
 在 `web/`（排除第三方 `vendor/`）、`README.md`、`docs/`、`scripts/`、`pyproject.toml`、`tests/package.json` 搜索 `今晚|今早|明早|明晚|物理预报|火烧云指数|晚霞预报|三模型宣传`：
 
-- 用户可见文案与元数据：未发现写死“今晚/今早/明早/明晚/物理预报/火烧云指数/晚霞预报”。
-- 剩余命中仅为：内部历史说明与旧 Python 研究代码里的“三模型”术语（`src/afterglow/`、`docs/algorithm.md` 说明旧实现仅离线保留）、`web/js/map/meteor.js` 里的“低概率”注释、`scoring.js` 注释中的“不是统计概率”。这些不属于对外宣传，未改动代码内部标识。
-- GitHub 仓库 About 需在推送后用 `gh` 更新，见 `TEST_REPORT.md` 交付核对。
+- 用户可见标题、描述、卡片与设置文案：未发现写死“今晚/今早/明早/明晚/物理预报/火烧云指数/晚霞预报”。
+- `web/index.html` 的 `keywords` 保留“朝霞预报,晚霞预报”作为搜索关键词，不作为产品标题或定位。
+- 剩余命中为内部历史注释与参考实现：`web/js/main.js` 注释中的旧时段名、`web/js/core/scoring.js` 与 `web/css/components.css` 注释中的“三模型”、`web/js/map/polar-tiles.js` 注释中记录 CARTO 限制、`src/afterglow/physics/consensus.py` 中仅用于离线对拍的旧多模型文案；页面实际评估路径调用 `buildAssessment()`，不展示这些内部字符串。
+
+## 终审复核（2026-12-17 05:35，提交 `4714bf9` 后）
+
+1. `README.md` 已清除 CARTO 残留，暗色底图指向 Esri World Dark Gray Base；截图链接从旧 `docs/screenshots/desktop-dark.jpg` 改为 `docs/screenshots/v3/after/desktop-dark.png`；测试命令补 `node tests/unit_polar.mjs`。
+2. `web/index.html` 的 JSON-LD、OG、Twitter、manifest 与页面 title/description 统一为“全球霞光观赏预报 / Sunrise & Sunset Glow Forecast”，不再出现写死今晚的分享标题。
+3. `src/afterglow/physics/consensus.py` 三处结论/诊断字符串与 JS 对齐：晴空文案改为“缺少成片的受光云层”，中等低置信改为“但预报数据存在分歧”，晴空诊断改为“本地中高云总和不足 8%，没有可受光的画布云，霞光以干净的粉紫天际线为主”；双端对拍由 3 项失败恢复 1021/1021 全过。
+4. 终审搜索发现并清理两处辅助文案残留：`web/js/ui/renderer.js` 收藏分数映射中未使用的 `tomorrowSunrise: 明早` / `tomorrowSunset: 明晚` 键已删除；`#map` 的 `aria-label` 由“朝晚霞预报”改为“交互地图，点击任意位置查看该机位的朝霞与晚霞观赏条件”。清理提交 `4714bf9` 后复跑 `core.mjs` 19/19。
+5. 行业术语边界复核：产品标题与所有对外说明均用“霞光观赏预报/朝霞/晚霞”，没有把观赏指数写成“火烧云概率”；`docs/algorithm.md` 保留的内部模型说明与 `src/afterglow` 离线参考实现不作为页面文案展示。
+6. GitHub 仓库 About 在推送后用 `gh repo edit` 核对/更新，最终线上页面标题与描述以部署后抓取结果为准（见交付回复）。

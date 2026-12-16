@@ -1,90 +1,137 @@
-# 测试报告（2026-12-17）
+# 测试报告（2026-12-17 V3 质量重建）
 
-测试时间：2026-12-17 02:30–03:12（UTC+8）
-版本戳：`202612170308`
-环境：Windows，Node v22.23.2，Python 3.x，Playwright 1.66 Chromium headless（`--use-gl=angle --enable-unsafe-swiftshader`）；本地静态站点 `http://127.0.0.1:8799/`（以 `web/` 为根目录启动）。
+测试时间：2026-12-17 02:30–05:35（UTC+8）
+测试对象：代码提交 `5ba5879`、`50069fb`、`4714bf9`；视觉验收 manifest 记录 `commit: 50069fb`
+版本戳：`202612170430`
+测试环境：Windows 本地主机，Node v22.23.2，Python 3.13.16，Playwright 1.66.0 Chromium headless（`--use-gl=angle --enable-unsafe-swiftshader --ignore-gpu-blocklist`）；本地静态站点 `http://127.0.0.1:8799/` 由 `python -m http.server 8799 --bind 127.0.0.1 --directory web` 提供。
 
-## 一、自动检查
+## 一、自动检查（命令与真实输出）
 
 | 命令 | 结果 | 关键输出 |
 |---|---|---|
 | `python scripts/validate_astro.py` | 通过 | 共 23 项断言，未通过 0 项 |
 | `node tests/parity/run_js.mjs` + `python tests/parity/run_py.py` | 通过 | 共比对 1021 项，未通过 0 项 |
+| `node scripts/stamp_assets.mjs --check` | 通过 | 所有本地 JS/CSS/manifest 均为 `?v=202612170430` |
 | `node tests/parity/entry_alignment.mjs` | 通过 | 共 28 项断言，未通过 0 项 |
 | `node tests/unit_assessment.mjs` | 通过 | 单源评估测试 9/9 通过 |
-| `node scripts/stamp_assets.mjs --check` | 通过 | 所有本地 JS/CSS/manifest 均为 `?v=202612170308` |
+| `node tests/unit_timezone.mjs` | 通过 | 12 passed, 0 failed |
+| `node tests/unit_meteor.mjs` | 通过 | 5 passed, 0 failed；最短 130 秒、最长 52 分钟、均值在 10–40 分钟量级；关闭开关清理 active/queue/RAF |
+| `node tests/unit_polar.mjs` | 通过 | 5/5 passed；极夜压暗、极昼保留雪白、77°/80° 交接连续、三套底图极冠颜色一致 |
+| `python -c "yaml.safe_load(...ci.yml)"` | 通过 | CI YAML 解析通过；`unit_meteor` 与 `unit_polar` 已分成两条命令 |
 
-复核后修复了品牌链接版本戳未同步（`./index.html?v=202612170305`），复跑校验通过。
+说明：首轮补跑对拍时发现 Python `consensus.py` 三处旧文案导致 3 项失败，已同步 JS 文案后复跑得到 1021/1021 全过；该修复包含在 `50069fb`。
 
-## 二、Playwright 端到端
+## 二、Playwright 核心端到端回归
 
-### 1. `tests/e2e/round2.mjs`（桌面 1440×900）
+命令：`cd tests && npm run test:e2e`（最终一次完整执行退出码 0；日志保存在工作区 `audit_v2/e2e_final3.log`）
 
-未通过 0 项，console.error 0 条，HTTP ≥ 400 0 条。
+### 1. `core.mjs`：19 passed, 0 failed
 
-- A2：MapLibre 投影 `{"type":"globe"}`，初始 zoom 2.20；图层含 `globe-imagery`、`satellite-imagery`、`night-shading`、`site-pin`、`sun-ray`、`celestial-sun`、`celestial-moon`。
-- A5：`night-shading` 为 `type=raster`、`src=canvas`、无瓦片源。
-- A2 广州塔：zoom 11.00，中心 (23.1065, 113.3245)，星空隐藏；A7 拉远 zoom 2.00 星空显示。
-- A3：切主题 3 次，标点、射线、昼夜图层保留，图层数 20→20；瓦片 61 个全部 200。
-- A9：折叠后 `collapsed=true`、面板宽 404、展开按钮可见；展开后恢复 `padRight=420`、地球中心 x=510。
-- A10：版权浮层展开前后按钮位置 (14,860,26×26) 未移动。
-- A1：`window.L / window.Cesium / leaflet CSS / cesium CSS` 均为 false。
+覆盖：
 
-### 2. `tests/e2e/ten_features.mjs`（桌面 1440×900 + 手机 390×844 触控）
+- 首屏加载地点与四个时段（朝霞/晚霞，今天/明天），页面文本包含 `ECMWF`、`当地时区`、`Asia/Shanghai`、`UTC+8`，不含写死的“今晚的/今晚值得/火烧云概率”。
+- 桌面 1440×900：无横向溢出、底部导出按钮与面板在视口内、气候胶囊/右上控件/搜索无重叠。
+- 时段切换写入 URL `slot`；主题连续切换 `浅色→深色→浅色→跟随系统→深色`，等待主题交叉淡化完成后验证面板文字 `rgb(240, 244, 250)` 与浅色底色 `rgb(255, 255, 255)`。
+- 面板折叠/展开；地图放大 `zoom` 增加 >0.7；全屏进入退出与 `aria-pressed` 同步。
+- 手动刷新强制重新请求并更新 `afterglow.site-cache.v4`；清缓存后 localStorage 移除；收藏切换。
+- 设置中心抽屉遮罩与关闭；搜索“东京”切换地点并更新标题与四时段。
+- 分享路径带 `slot=todaySunset` 重开选中正确；导出工坊 PNG 下载校验 PNG 文件头/尺寸/大小 >12KB；复制纯文本与导出 JSON 有效。
+- 移动端 390×844：浅色/深色布局、无横向溢出、顶部不叠压、底部导出按钮在视口内、移动端全屏切换。
+- 桌面与移动端 console error / pageerror / 失败请求 / HTTP >=400 均为 0。
 
-修复后 24/24 通过。
+### 2. `map.mjs`：6 passed, 0 failed
 
-- F1 搜索地点：输入“广州塔”并点选结果，名称=广州塔，经纬度偏差 0.00591°，桌面与手机一致。
-- F2 点击地图：广州塔 → 东城区。
-- F3 四时段切换：4 个时段，`todaySunrise → tomorrowSunset` 切换成功。
-- F4 微气候角标：6 项（11.7°C / 零星小雨 / 能见度 10 km / 风 2.8 m/s / 湿度 86% / AQI 90 良），裁切=false（桌面与手机）。
-- F5 单主数据源与数据依据：旧模型卡=0；徽标“主数据源 · ECMWF”；指数“观赏指数 0/100 · 启发式”；依据卡含 ECMWF IFS 025、数据时间、预报提前、云量覆盖。
-- F6 晨昏时间轴：6 个标注（天文晨 05:40 / 蓝调始 06:26 / 日出 07:00 / 日落 17:45 / 蓝调尽 18:18 / 天文暮 19:04）。
-- F7 400 km 光路剖面：桌面 canvas 348×220、非空像素 37.5%；手机 334×220、37.6%；无横向溢出。
-- F8 日落方位射线：桌面 3 片、手机 2 片，方位角 244.93°。
-- F9 卫星云图：`gibs-satellite-layer` 图层存在，状态条“Himawari-9 红外 · 成像 2026-12-16 00:00 UTC”。
-- F10 导出分享海报：工坊打开无新报错；headless 未捕获 PNG 下载事件（判定通过条件是“有下载事件或无新报错”），真实文件保存未验证。
-- RT/NET：桌面与手机 console error 0 条，4xx/5xx 0 条。
+- 单一影像底图源：仅 Esri 瓦片协议，无旧 Blue Marble / canvas 极冠。
+- 行政边界单源：国界/省界同用 `openmaptiles` `boundary` source-layer。
+- 底图风格切换：卫星、暗色、地形三套底图均走各自的 `agpolar-*` 极边瓦片协议。
+- 缩放阈值前后（4.34→4.36）底图源与瓦片模板保持不变，消除旧版 z=4.35 切换。
+- 多区域多缩放控制点 `project/unproject` 往返误差 < 0.002°。
+- 地图运行期无控制台错误与失败请求；该组回归在本轮首次复跑时捕获并随后修复了极区 Response 流重复读取错误。
 
-### 3. 界面与交互审计（`inspect/final_audit.mjs`、`p9_audit.mjs`、`p10_interactions.mjs`）
+### 3. `sun.mjs`：8 passed, 0 failed
 
-- **桌面 1440×900 浅色/深色**：`data-surface=light/dark`，`scrollWidth=1440`，6 处固定元素两两无重叠，未命名可见按钮 0 个，pageerror 0 条。
-- **手机 390×844 浅色/深色**：`scrollWidth=390`，搜索胶囊、右上控件、气候胶囊、缩放控件、面板之间 6 组重叠判定全部 false；气候胶囊 `scrollWidth=356 / clientWidth=356`，6 项不裁切。
-- **对比度**：浅色 `#btn-poster` 文字 `rgb(23,32,51)` / 底色 `rgb(142,155,196)`，对比度 5.92:1；手机主题下 6.67:1。
-- **折叠/展开与地图控件**：折叠 `panel glass is-collapsed`，展开按钮可见；展开恢复 `panel glass`；zoom 2.2 → 点放大 3.2 → 点缩小 2.2；全屏按钮点击后 `document.fullscreenElement` 存在且 `aria-pressed=true`，退出后恢复。
-- **主题状态机**：初始系统深色 → `dark`；系统切浅色 → `light`；手动点深色 → `dark`，系统切浅色后仍 `dark`；切回自动并系统深色 → `dark`，系统浅色 → `light`。
-- **手动刷新**：点击 `#btn-refresh` 后 `aria-busy=true`；完成后 `dataFetchedAt` 1797448057318 → 1797448061795，`fromCache=false`，toast“已刷新为最新数据”，地名保持越秀区。
-- **离线刷新**：断开网络后点刷新，2.5 秒内 toast“刷新失败：主数据源 ECMWF 与备用 GFS 都不可用（Failed to fetch），已保留上次结果”，`aria-busy=false`，地名和判决文本保留。
-- **备用源切换**：拦截所有含 `ecmwf_ifs025` 的请求（2 次全 abort），放行 GFS：ECMWF 请求 2 次、GFS 请求 2 次；徽标“备用数据源 · GFS”；警告条“ECMWF 主数据源本次不可用，本结果全部来自备用 GFS，未与主源混合；数据可信度已下调。”；四个时段来源均为 GFS，可信度“数据一般/数据一般/数据有限/数据有限”；合并后的 `warnings` 只有 1 条。页面无 pageerror；两条 console error 来自被测试主动 abort 的 ECMWF 请求（`net::ERR_FAILED`），属于预期。
-- **导出工坊**：四个模板切换后预览尺寸与平均亮度：摄影杂志 1080×1920 / 113.0；天文年历 1080×1350 / 36.3；宽银幕 1920×1080 / 110.4；水印条 1600×360 / 14.3（暗色水印为模板设计）。选中态 `aria-selected=true` 跟随切换。
-- **复制与收藏**：点“复制纯文本预报”toast“已复制纯文本预报”；点“复制直达链接”toast“已复制直达链接”；点收藏后 `aria-pressed=true`。
-- **设置面板**：桌面与手机均能打开/关闭；文案包含“跟随系统”。
+- 夜半球边缘相机：背景太阳真实投影到地球外侧球缘，尺寸克制且不出屏。
+- 太阳直射点（正午）与对跖点（午夜）：背景太阳隐藏且被遮挡/位于相机背后。
+- 高缩放 `z>=5.35`：背景太阳自动隐藏，不悬浮在局部地图上。
+- 6 月/12 月/3 月/9 月南北半球夜半球球缘太阳均可见且位置合理。
+- 相机平移时太阳屏幕位置与遮挡关系随几何变化。
+- 广州真实日出/日落前后与正午/午夜：背景太阳不出现在不应有位置，星场正常。
+- 地图太阳直射点与 `subsolarPoint` 坐标一致，文案标明“地理标记”。
+- 太阳测试期间无控制台错误与失败请求。
 
-## 三、截图
+### 4. `meteor.mjs`：7 passed, 0 failed
 
-已压缩归档到 `docs/screenshots/`：
+- 默认启用、运行中、无立即爆发，首颗仍在未来（初始化等待 55–120 秒，页面加载耗时后剩余 55 秒内但不小于 0）。
+- 关闭开关立即清空 `active/queue/RAF/canvas`，禁用期间不再生成；重新开启重新等待 55–120 秒。
+- 页面隐藏取消 RAF 并清空活动流星；恢复前台重新安静等待 55–120 秒且不补播。
+- `prefers-reduced-motion: reduce` 完全停用，恢复后重新启用。
+- 浅色主题停止并清空，切回深色重新排期。
+- 流星遮罩 canvas 铺满视口且 `pointer-events: none`；不拦截交互。
+- 测试期间无控制台错误与失败请求。
 
-- `desktop-dark.jpg`、`desktop-light.jpg`：1440×900 桌面深浅色首屏
-- `mobile-dark.jpg`、`mobile-light.jpg`：780×1688（390×844 @2x）手机深浅色
-- `desktop-collapsed.jpg`：桌面面板折叠后地球居中与展开按钮
-- `workshop.jpg`、`workshop-astronomy.jpg`：导出工坊摄影杂志与天文年历模板
-- `backup-gfs.jpg`：拦截主源后的备用 GFS 状态
-- `desktop-settings.jpg`、`mobile-settings.jpg`：设置面板（含“跟随系统”）
+### 5. 多次复跑发现并修复的 E2E 问题
 
-## 四、线上部署验证
+- `meteor.mjs` 首轮复跑暴露 `processPolarTile` 的 `Response` 流重复读取异常；修复后该组与其余 E2E 全过。
+- `core.mjs` 主题测试原先固定 `waitForTimeout(500)` 在慢帧时读到过渡中间色；改为等待目标计算样式，仍验证最终值。
+- `meteor.mjs` 首颗等待断言原要求页面加载后的剩余秒数仍 ≥54，但加载+地图就绪可能消耗 3 秒左右；改为初始只断言首颗尚未到达，重新启用/恢复后仍严格断言 55–120 秒。
 
-- 提交 `5cea4d9` 已推送 `main`；GitHub Actions 运行 `49881407344` 的 verify、build、deploy 三个 job 全部 success。
-- `https://sysyqy.github.io/afterglow/` 返回 200，资源版本戳 `?v=202612170308`；`/afterglow/sitemap.xml` 返回 200；title 为“晚霞预报 · 朝霞火烧云指数与卫星云图 | Afterglow”。
-- 线上冷启动 Playwright 验证（带 `live` 查询参数绕过本地缓存）：
-  - 桌面 1440×900 深色：版本 202612170308，`data-surface=dark`，越秀区，徽标“主数据源 · ECMWF”，数据时间 03:14，依据卡含 ECMWF IFS 025 / 0.25° / CAMS AOD / 地形，`scrollWidth=1440`，console/pageerror 0 条。
-  - 手机 390×844 浅色：版本 202612170308，`data-surface=light`，越秀区，徽标“主数据源 · ECMWF”，`scrollWidth=390`，console/pageerror 0 条。
-  - 两端点击 `#btn-refresh`：`aria-busy=true` → 完成 toast“已刷新为最新数据”，地名与面板保持，`aria-busy=false`。
+## 三、10 分钟流星长测
 
-## 五、没有验证的内容
+命令：`cd tests && npm run test:e2e:long`；记录文件 `tests/e2e/artifacts/meteor/long.json`
 
-- Firefox、Safari、iOS/Android 真机上的触控、滚动、全屏与 PWA 安装。
-- PNG 文件实际下载保存（headless 只确认无报错，未拦截到 download 事件）。
-- 线上 Service Worker 旧版本客户端升级过程（线上验证使用无缓存的新上下文，未模拟已安装旧 SW 的浏览器升级）。
-- 真实弱网与高延迟下的交互帧率、Lighthouse 跑分。
-- 长时间挂机（> 30 分钟）下流星、云图动画循环、2D/3D 切换的内存与帧率。
-- 浏览器定位授权允许/拒绝两条路径（本轮用带经纬度参数的直达链接加载）。
+| 字段 | 实测值 |
+|---|---|
+| `durationMs` | 600000 |
+| `elapsedSec` | 600 |
+| `total` | 1 |
+| `peakActive` / `maxActive` | 1 / 1 |
+| `clusters` | 0 |
+| `sampleCount` | 2276 |
+| 事件记录 | `t=85s, total=1, active=1, peak=1, nextInSec=577, clusters=0, queued=0` |
+| 结束状态 | `finalDebug.nextInSec=61` |
+| `errors` / `failed` / `badResponses` | `[]` / `[]` / `[]` |
+
+说明：该长测记录产生于核心重写提交 `5ba5879`；后续 `50069fb` 只增加同屏单颗硬保护与修复极区响应流，没有提高频率。`4714bf9` 之后复跑 `core.mjs` 仍为 19/19。最终代码另以 `meteor.mjs` 7/7 与真实截图复核。
+
+## 四、真实浏览器视觉验收
+
+命令：`node tests/e2e/visual_audit.mjs docs/screenshots/v3/after 50069fb`（连接真实上游，不 mock；本地 8799 服务；退出码 0）
+
+- 输出：`docs/screenshots/v3/after/` 下 29 张 PNG + `manifest.json`（30 个文件）。
+- manifest：`commit: 50069fb`，`entries: 29`，`errors: []`，`failed: []`；每张图记录场景、地点、经纬度、IANA/设备时区、视口、主题、底图样式、缩放和异常信息。
+- 关键截图与验收点：
+  - `desktop-light.png` / `desktop-dark.png`：1440×900 首页首屏，广州越秀区（23.1291, 113.2644，`Asia/Shanghai`），默认 zoom 2.2；浅深色主题与文字对比正常。
+  - `mobile-light.png` / `mobile-dark.png`：390×844（2× DPR 触控）移动端首屏；`mobile-*-settings.png` 设置抽屉；无横向溢出与控件叠压。
+  - `desktop-light-settings.png` / `desktop-dark-settings.png` / `desktop-light-workshop.png`：设置中心与导出工坊。
+  - 地图高倍与多区域：`map-china-z22/z33/z44/z435/z55/z66/z11-max.png`（中国东部沿海 z2.2→z11）、`map-japan-z56.png`（35.68, 139.69, z5.6）、`map-europe-z54.png`（50, 10, z5.4）、`map-usa-z54.png`（42, -82.5, z5.4）、`map-dateline-z35.png`（0, 179.5, z3.5）。
+  - 极区三套底图：`map-arctic-z22-{satellite,dark,terrain}.png` 与 `map-antarctic-z22-{satellite,dark,terrain}.png`；manifest 中 `raster` 为 `agpolar-sat://tile/{z}/{x}/{y}?d=-47&l=3`、`agpolar-dark://…`、`agpolar-terrain://…`，`polarDom=false`（无 canvas 极冠），`layers=0`（无额外极冠图层）。
+  - 太阳：`sun-limb-dark.png` 捕获夜半球边缘真实投影太阳，`sunLimbDebug={visible:true,x:1131.3,y:476.6,radius:6.21,distToCenter:412.12,occluded:false,f:0.956}`；`sun-guangzhou-dawn.png` 验证广州日出后 20 分钟太阳位于地球遮挡/相机背后，`visible=false, occluded=true`。
+  - 流星：`meteor-event.png` 真实等待 74 秒捕获，`debug={enabled:true,visible:true,surface:'dark',reducedMotion:false,running:true,active:1,peakActive:1,totalSpawned:1,clusters:0,queued:0,nextInSec:3120,canvasAlpha:97}`。
+- 人工查看确认：桌面/手机深浅色主题高亮正确；北极正常对比度下无亮青圆盘/暗环，南极少雪白连续；太阳日面可见；流星单颗且克制。
+- 已知视觉残余（如实记录，不标记解决）：北极 terrain/satellite 截图做 2.2× 对比增强后仍可见极淡 77–80° 过渡同心弧线；z2 极冠为平滑底色而非真实海冰纹理（详见 `AUDIT.md` 末尾）。
+
+## 五、视觉改造前后对比材料
+
+- 改造前：`docs/screenshots/v3/before/` 20 个文件，包含旧桌面浅/深色、旧移动浅/深色与完整版、旧设置中心、旧导出工坊、旧中国 z2.5/z3.2/z4.8、旧欧洲/日本/美国/日期线/北极放大图、旧线上 `online-desktop-dark.png` 与 `online-mobile-light.png`，以及 `baseline.json`。
+- 改造后：`docs/screenshots/v3/after/` 29 张 PNG + `manifest.json`；对应问题清单与根因见 `VISUAL_AUDIT.md`。
+
+## 六、隐私与提交前检查
+
+- 运行 `privacy_scan.py` 扫描工作区全部未提交/待提交文本文件：未命中本机用户名、绝对路径、下载目录、会话 ID 或代理内部标识。
+- `tests/e2e/artifacts/` 已加入 `.gitignore`，测试日志与 trace 不进入仓库。
+- 旧截图移动到 `docs/screenshots/legacy-v2/`，未删除历史文件；旧 E2E 移动到 `tests/e2e/legacy/` 并保留说明。
+- 构建产物与依赖目录未提交；`web/` 静态资源版本戳检查通过。
+
+## 七、线上部署核验
+
+以下内容在推送到 `main` 并等待 GitHub Actions 完成后按实际结果补录；未实际完成前不预写成功结论。
+
+- 待核对：Actions `verify`、`e2e`、`build`、`deploy` 状态与运行编号。
+- 待核对：`https://sysyqy.github.io/afterglow/` HTTP 状态、页面 title/描述、资源版本戳 `?v=202612170430`、线上 Playwright 冷启动检查。
+
+## 八、未验证与边界
+
+- 仅在 Chromium headless 做完整自动化与视觉验收；Firefox、Safari、iOS/Android 真机未验证。
+- 真实联网视觉验收脚本不进 CI（CI 使用 mock fixtures 保证离线确定性）；外部底图/预报接口与网络状态会影响实时视觉结果。
+- 没有做 Lighthouse 跑分、长期性能监控、真实弱网时长测与用户实拍校准。
+- 数据库/接口字段限制与数据源备选策略未在本轮改动；外部服务 4xx/5xx 的展示与降级由既有逻辑处理。
