@@ -75,6 +75,19 @@ async function fetchJson(url, timeoutMs = TIMEOUT_MS, signal) {
   }
 }
 
+/** 把 Nominatim 的「简体;繁體」双写压成单名：洛杉矶;洛杉磯 → 洛杉矶。 */
+export function cleanPlaceName(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  return s.split(/[;；]| \/ |／/)[0].trim() || s;
+}
+
+/** 把完整 display_name 每一段都去掉「;繁體」双写，并合并连续重复项。 */
+function cleanPlaceLabel(raw) {
+  const parts = String(raw || '').split(',').map(cleanPlaceName).filter(Boolean);
+  return parts.filter((p, i) => i === 0 || p !== parts[i - 1]).join(' · ');
+}
+
 /** 从 Nominatim 地址对象里挑一个最具体的城市名（简体优先、去掉繁体重复）。 */
 function pickCityName(address, fallback) {
   if (!address) return fallback;
@@ -82,8 +95,7 @@ function pickCityName(address, fallback) {
     || address.county || address.state || address.country;
   if (!raw) return fallback;
   // Nominatim 的 zh 字段常是「洛杉矶;洛杉磯」或「加利福尼亚州;加利福尼亞州」双写
-  const first = String(raw).split(/[;；]| \/ |／/)[0].trim();
-  return first || fallback;
+  return cleanPlaceName(raw) || fallback;
 }
 
 /** 真实网络拉取搜索（不查缓存）。 */
@@ -94,12 +106,12 @@ async function fetchSearch(q, signal) {
       `${NOMINATIM}?format=json&limit=6&accept-language=zh-CN&q=${encodeURIComponent(q)}`,
       3500, signal,
     );
-    const out = (Array.isArray(items) ? items : []).map((it) => ({
-      label: it.display_name,
-      name: String(it.display_name).split(',')[0].trim(),
-      lat: Number(it.lat),
-      lon: Number(it.lon),
-    })).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+    const out = (Array.isArray(items) ? items : []).map((it) => {
+      const raw = String(it.display_name || '');
+      const name = cleanPlaceName(raw.split(',')[0]) || cleanPlaceLabel(raw) || q;
+      const label = cleanPlaceLabel(raw) || name;
+      return { label, name, lat: Number(it.lat), lon: Number(it.lon) };
+    }).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon));
     if (out.length) return out;
   } catch (err) {
     if (signal?.aborted) throw err;
@@ -111,10 +123,10 @@ async function fetchSearch(q, signal) {
   return (j.features || []).map((f) => {
     const p = f.properties || {};
     const [lon, lat] = f.geometry.coordinates;
-    const name = p.name || p.city || p.state || q;
-    const rest = [p.city, p.state, p.country].filter((x) => x && x !== name);
+    const name = cleanPlaceName(p.name || p.city || p.state || q);
+    const rest = [p.city, p.state, p.country].map(cleanPlaceName).filter((x) => x && x !== name);
     return {
-      label: [name, ...rest].join(' · '),
+      label: [name, ...new Set(rest)].join(' · '),
       name,
       lat,
       lon,
@@ -149,7 +161,7 @@ async function fetchReverse(lat, lon, signal) {
     + `&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`;
   try {
     const j = await fetchJson(url, 3500, signal);
-    const name = pickCityName(j?.address, '') || String(j?.display_name || '').split(',')[0].trim();
+    const name = pickCityName(j?.address, '') || cleanPlaceName(String(j?.display_name || '').split(',')[0]);
     if (name) return { name, lat, lon };
   } catch (err) {
     if (signal?.aborted) throw err;
@@ -161,8 +173,8 @@ async function fetchReverse(lat, lon, signal) {
       + `&longitude=${lon.toFixed(5)}&localityLanguage=zh`,
       5000, signal,
     );
-    const name = j?.city || j?.locality || j?.principalSubdivision || '';
-    if (name) return { name: String(name).trim(), lat, lon };
+    const name = cleanPlaceName(j?.city || j?.locality || j?.principalSubdivision || '');
+    if (name) return { name, lat, lon };
   } catch (err) {
     if (signal?.aborted) throw err;
   }

@@ -13,20 +13,20 @@
  * 若随后定位成功再无缝切换到「我的位置」。
  */
 
-import { solarPosition } from './core/astro.js?v=202612170215';
-import { createMapController } from './map/controller.js?v=202612170215';
-import { createStarfield } from './map/starfield.js?v=202612170215';
-import { createMeteors } from './map/meteor.js?v=202612170215';
-import { computeSlotsAsync } from './services/compute-client.js?v=202612170215';
-import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612170215';
-import { createSatelliteLayer } from './services/satellite.js?v=202612170215';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612170215';
-import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612170215';
-import { createTheme } from './state/theme.js?v=202612170215';
-import { createSettings } from './state/settings.js?v=202612170215';
-import { createFavorites } from './state/favorites.js?v=202612170215';
-import { createRenderer } from './ui/renderer.js?v=202612170215';
-import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612170215';
+import { solarPosition } from './core/astro.js?v=202612170216';
+import { createMapController } from './map/controller.js?v=202612170216';
+import { createStarfield } from './map/starfield.js?v=202612170216';
+import { createMeteors } from './map/meteor.js?v=202612170216';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612170216';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch, cleanPlaceName } from './services/geocoding.js?v=202612170216';
+import { createSatelliteLayer } from './services/satellite.js?v=202612170216';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612170216';
+import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612170216';
+import { createTheme } from './state/theme.js?v=202612170216';
+import { createSettings } from './state/settings.js?v=202612170216';
+import { createFavorites } from './state/favorites.js?v=202612170216';
+import { createRenderer } from './ui/renderer.js?v=202612170216';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612170216';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -79,12 +79,15 @@ function main() {
     onPick: async (lat, lon) => {
       // 反向地理编码解析真实城市名；请求带 AbortController + 序列号防旧响应覆盖
       const seq = ++pickSeq;
+      const tokenAtPick = token;
       if (pickCtrl) pickCtrl.abort();
       pickCtrl = new AbortController();
       const coords = `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
       const resolved = await reverseGeocode(lat, lon, { signal: pickCtrl.signal })
         .catch(() => null);
-      if (seq !== pickSeq) return;
+      // 等反查地名期间如果用户已经搜索/点了别处（token 已递增），这次点选必须作废，
+      // 否则旧反查结果晚到会把新地点覆盖回旧坐标。
+      if (seq !== pickSeq || token !== tokenAtPick) return;
       loadSite({ lat, lon, name: resolved?.name || coords });
     },
   });
@@ -202,12 +205,21 @@ function main() {
   });
 
   /** 3D 模式（zoom < 9.6）显示深空、太阳、银河与流星；深空不随浅色/深色主题切换。 */
-  function syncStarfield() {
+  let starfieldRaf = 0;
+  function syncStarfieldNow() {
     const is3D = mapCtrl.zoom() < 9.6;
     starfield.setVisible(is3D);
     if (is3D) starfield.update();
     meteor?.setSurface('dark');
     meteor?.setVisible(is3D);
+  }
+  /** 地图一帧可能连续触发 move/zoom/rotate 多个事件，合并到 rAF 里只画一次，拖拽更顺。 */
+  function syncStarfield() {
+    if (starfieldRaf) return;
+    starfieldRaf = requestAnimationFrame(() => {
+      starfieldRaf = 0;
+      syncStarfieldNow();
+    });
   }
   for (const ev of ['move', 'zoom', 'rotate', 'pitch', 'resize', 'load', 'style.load']) {
     mapCtrl.map.on(ev, syncStarfield);
@@ -392,7 +404,9 @@ function main() {
    * 递增 token + AbortController：连点时旧请求会被 abort，
    * 且即使旧响应晚到也会因 token 不匹配被丢弃，最后一次点选一定生效。
    */
-  async function loadSite({ lat, lon, name, zoom, skipFly = false, noPan = false }) {
+  async function loadSite({ lat, lon, name: rawName, zoom, skipFly = false, noPan = false }) {
+    // 旧缓存里的城市名可能带「简体;繁體」双写，入口统一压成单名，面板标题才不会被挤爆
+    const name = cleanPlaceName(rawName) || rawName;
     lastSite = { lat, lon, name, zoom, skipFly, noPan };
     scrubElev = null;
     const my = ++token;
@@ -401,7 +415,12 @@ function main() {
     const { signal } = currentCtrl;
 
     ui.renderLoading(name);
-    mapCtrl.setPoint(lat, lon, noPan ? undefined : zoom, name);
+    mapCtrl.setPoint(lat, lon, undefined, name);
+    // 只在用户主动点选/搜索/收藏时飞一次，带上面板右侧留白；
+    // 开局定位（skipFly）与带坐标直达（skipFly）已由启动流程摆好镜头，不再重复飞。
+    if (!skipFly && !noPan && typeof zoom === 'number') {
+      mapCtrl.flyTo(lat, lon, zoom, mapCtrl.panelInset());
+    }
 
     try {
       const now = new Date();
@@ -497,13 +516,6 @@ function main() {
         mapCtrl.setRay(lat, lon, slot.azimuthDeg);
       } else {
         mapCtrl.clearRay();
-      }
-
-      // 桌面端把机位放到剩余区域中心，别被右侧面板挡住。
-      // 用户主动点选/搜索时飞过去；开局定位已经飞过，不再重复。
-      const inset = mapCtrl.panelInset();
-      if (inset > 0 && typeof zoom === 'number' && !skipFly) {
-        mapCtrl.flyTo(lat, lon, zoom, inset);
       }
 
       if (vm.warnings?.length) ui.setStatus(vm.warnings[0]);
@@ -741,15 +753,40 @@ function main() {
     }
   });
 
-  // ---------------------------------------------------------------- Service Worker
-  const registerServiceWorker = () => {
-    if (!('serviceWorker' in navigator)) return;
-    if (!/^https?:$/.test(location.protocol)) return;
-    if (!['localhost', '127.0.0.1'].includes(location.hostname) && location.protocol !== 'https:') return;
-    navigator.serviceWorker.register('./sw.js?v=202612170215').catch(() => {});
+  // ---------------------------------------------------------------- 左下角版权信息浮层
+  // 按钮固定 26×26 不动，面板绝对定位只做 opacity/transform，不触发重排、不推地图。
+  const attribRoot = document.getElementById('map-attrib');
+  const attribToggle = document.getElementById('map-attrib-toggle');
+  const attribPanel = document.getElementById('map-attrib-panel');
+  const setAttribOpen = (open) => {
+    if (!attribRoot || !attribToggle || !attribPanel) return;
+    attribRoot.classList.toggle('is-open', open);
+    attribToggle.setAttribute('aria-expanded', String(open));
+    attribPanel.setAttribute('aria-hidden', String(!open));
   };
-  if (document.readyState === 'complete') registerServiceWorker();
-  else window.addEventListener('load', registerServiceWorker, { once: true });
+  attribToggle?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setAttribOpen(!attribRoot.classList.contains('is-open'));
+  });
+  let attribDismissAt = 0;
+  document.addEventListener('pointerdown', (e) => {
+    if (attribRoot?.classList.contains('is-open') && !attribRoot.contains(e.target)) {
+      setAttribOpen(false);
+      attribDismissAt = performance.now();
+    }
+  }, true);
+  // 点击地图空白处只负责收起版权浮层，不让同一击穿透去改选地图点位。
+  document.addEventListener('click', (e) => {
+    if (!attribDismissAt) return;
+    const expired = performance.now() - attribDismissAt > 400;
+    attribDismissAt = 0;
+    if (expired || attribRoot?.contains(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && attribRoot?.classList.contains('is-open')) setAttribOpen(false);
+  });
 
   // ---------------------------------------------------------------- 启动
   // 应用持久化设置：底图风格 / 画质档位

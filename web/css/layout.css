@@ -439,10 +439,6 @@ html .maplibregl-ctrl-bottom-right {
     margin: 0 var(--space-3) calc(var(--drawer-h, 96px) + var(--space-3)) 0;
   }
 
-  /* 版权条挂 bottom-left，同样让开底部抽屉 */
-  html .maplibregl-ctrl-bottom-left {
-    bottom: calc(var(--drawer-h, 96px) + var(--space-2));
-  }
 
   /* 版权条：MapLibre 的 details 默认带 compact-show 展开成三行大白块盖住地图。
      窄屏统一改成单行、限宽、省略号的小胶囊，保留地图与数据署名链接，不提供展开按钮。 */

@@ -2,15 +2,16 @@
  * afterglow 轻量 Service Worker。
  *
  * 目标：断网 / 弱网也能秒开界面并查看最近缓存的机位数据。
- * - 静态外壳（HTML / CSS / JS / 图标 / OG 图）预缓存：cache-first；
- * - 页面导航：弱网 1.5 秒内拿不到新 HTML 就先用缓存壳，绝不白屏；
+ * - 页面导航：网络优先（最多等 3.5 秒），拿到新 HTML 立刻更新缓存；真正断网才回退缓存；
+ * - 静态外壳：只复用与当前 VERSION 匹配的缓存；页面请求的 ?v= 版本不一致时直接打网络，
+ *   绝不让旧 SW 把旧 JS/CSS 塞给新版本 HTML；
  * - MapLibre 本体已随仓库本地托管（web/vendor/maplibre），与外壳一起预缓存；
  * - 底图瓦片 / 字体：访问过就进运行时缓存，离线时尽量复用；
  * - 气象 / 卫星 / 搜索 API 不在这里缓存（机位数据由 localStorage 缓存负责）。
  * 更新版本号：与 index.html 的 ?v= 静态资源版本保持一致。
  */
 
-const VERSION = '202612170215';
+const VERSION = '202612170216';
 const SHELL_CACHE = `afterglow-shell-${VERSION}`;
 const RUNTIME_CACHE = `afterglow-runtime-${VERSION}`;
 const TILE_CACHE = `afterglow-tiles-${VERSION}`;
@@ -28,6 +29,7 @@ const SHELL_ASSETS = [
   './css/upgrade.css',
   './css/redesign.css',
   './css/v6.css',
+  './js/boot-guard.js',
   './js/main.js',
   './js/core/astro.js',
   './js/core/optics.js',
@@ -113,7 +115,7 @@ async function handleNavigation(event) {
   const request = event.request;
   const cache = await caches.open(SHELL_CACHE);
   const cached = (await cache.match('./index.html')) || (await cache.match('./'));
-  const network = fetch(request)
+  const network = fetch(request, { cache: 'no-store' })
     .then(async (res) => {
       if (res && res.ok) {
         await cache.put('./index.html', res.clone());
@@ -130,18 +132,31 @@ async function handleNavigation(event) {
       { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
     );
   }
-  // 弱网：最多等 1.5 秒新页面；超时直接先用缓存壳，后台继续更新
+  // 在线时网络优先：等新 HTML 最多 3.5 秒；真断网/极慢才退回缓存壳。
   const fresh = await Promise.race([
     network,
-    new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+    new Promise((resolve) => setTimeout(() => resolve(null), 3500)),
   ]);
   if (fresh) return fresh;
-  event.waitUntil(network);
+  event.waitUntil(network.then(() => undefined));
   return cached;
 }
 
 async function handleShellAsset(request) {
   const cache = await caches.open(SHELL_CACHE);
+  const reqUrl = new URL(request.url);
+  const requestedV = reqUrl.searchParams.get('v');
+  // 页面带 ?v= 且版本不是这个 SW 的版本：说明页面已被更新的发布接管，
+  // 当前旧 SW 绝不能拿自己的旧缓存冒充新资源；直接网络取新文件（离线才退旧缓存）。
+  if (requestedV && requestedV !== VERSION) {
+    try {
+      return await fetch(request, { cache: 'no-store' });
+    } catch {
+      const fallback = await cache.match(request, { ignoreSearch: true });
+      if (fallback) return fallback;
+      throw new Error('offline and version mismatch');
+    }
+  }
   const cached = await cache.match(request, { ignoreSearch: true });
   if (cached) return cached;
   try {

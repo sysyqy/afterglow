@@ -148,39 +148,81 @@ body.panel-collapsed .panel-expand {
   border-top: 1px solid var(--border);
 }
 
-/* 5. 深色模式：左下角 MapLibre 版权信息条（i 按钮与展开后的链接文字）彻底适配 */
-.maplibregl-ctrl-attrib,
-.maplibregl-ctrl-attrib.maplibregl-compact,
-.maplibregl-ctrl-attrib.maplibregl-compact-show {
-  background: color-mix(in srgb, var(--surface-solid) 92%, transparent) !important;
-  color: var(--text-secondary) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 10px !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .22) !important;
-  font-size: 10.5px !important;
-  line-height: 1.45 !important;
+/* 5. 左下角版权信息：自定义固定按钮 + 绝对定位浮层，展开/折叠只动 opacity/transform，按钮零位移 */
+.map-attrib {
+  position: fixed;
+  left: 14px;
+  bottom: calc(var(--drawer-h, 0px) + 14px);
+  width: 26px;
+  height: 26px;
+  z-index: 25;
+  pointer-events: none;
 }
-.maplibregl-ctrl-attrib a { color: var(--text-secondary) !important; text-decoration-color: var(--border-strong) !important; }
-.maplibregl-ctrl-attrib a:hover { color: var(--text) !important; }
-.maplibregl-ctrl-attrib-button,
-button.maplibregl-ctrl-attrib-button {
-  background-color: transparent !important;
-  color: var(--text-secondary) !important;
-  filter: none !important;
+.map-attrib-toggle {
+  pointer-events: auto;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text-secondary);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .22);
+  font: 700 12px/1 Georgia, 'Times New Roman', serif;
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
 }
-[data-surface="dark"] .maplibregl-ctrl-attrib-button,
-[data-surface="dark"] button.maplibregl-ctrl-attrib-button {
-  /* 默认图标是黑色 SVG 背景图，深色下反色成浅灰 */
-  filter: invert(0.86) !important;
+.map-attrib-toggle:hover,
+.map-attrib.is-open .map-attrib-toggle {
+  background: var(--surface-raised);
+  color: var(--text);
+  border-color: var(--border-strong);
 }
-.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
-  padding: 0 !important;
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
+.map-attrib-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-.maplibregl-ctrl-bottom-left { z-index: calc(var(--z-overlay) - 1); }
-.maplibregl-ctrl-bottom-left .maplibregl-ctrl { margin: 0 0 14px 14px; }
+.map-attrib-panel {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: min(720px, calc(100vw - 44px));
+  padding: 5px 12px 5px 36px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text-secondary);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+  font-size: 10.5px;
+  line-height: 1.55;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(-6px, 0, 0);
+  transition: opacity .16s ease, transform .18s cubic-bezier(.22, 1, .36, 1), visibility 0s linear .18s;
+  will-change: opacity, transform;
+}
+.map-attrib.is-open .map-attrib-panel {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+  transition: opacity .16s ease, transform .18s cubic-bezier(.22, 1, .36, 1), visibility 0s;
+}
+.map-attrib-panel a {
+  color: var(--text);
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+.map-attrib-panel a:hover { text-decoration-color: currentColor; }
 
 /* 6. 云图按钮带文字标签 */
 .btn-sat {

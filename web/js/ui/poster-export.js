@@ -14,7 +14,7 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, rayHeightKm, litCloudBaseHeight,
-} from '../core/raymarch.js?v=202612170215';
+} from '../core/raymarch.js?v=202612170216';
 
 /** 站点署名默认值。 */
 export const DEFAULT_AUTHOR = 'Afterglow · sysyqy.github.io/afterglow';

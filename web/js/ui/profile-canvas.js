@@ -21,7 +21,7 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, segmentTransmittance, rayHeightKm,
-} from '../core/raymarch.js?v=202612170215';
+} from '../core/raymarch.js?v=202612170216';
 
 function toRgba(color, alpha) {
   const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(color || '');

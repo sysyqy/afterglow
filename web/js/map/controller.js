@@ -11,10 +11,10 @@
  * 坐标顺序：MapLibre 一律 `[lon, lat]`。对外接口传 `(lat, lon)`，在入口处转换。
  */
 
-import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612170215';
-import { compass16, compassZh } from '../core/compass.js?v=202612170215';
-import { renderNightOverlay, nightOverlayColorAtElevation, NIGHT_OVERLAY_W, NIGHT_OVERLAY_H } from './night-overlay.js?v=202612170215';
-import { moonPosition } from './starfield.js?v=202612170215';
+import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612170216';
+import { compass16, compassZh } from '../core/compass.js?v=202612170216';
+import { renderNightOverlay, nightOverlayColorAtElevation, NIGHT_OVERLAY_W, NIGHT_OVERLAY_H } from './night-overlay.js?v=202612170216';
+import { moonPosition } from './starfield.js?v=202612170216';
 
 export { compass16, compassZh };
 
@@ -483,13 +483,10 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     pitchWithRotate: false,
     touchPitch: false,
     bearingSnap: 12,
-    // 关闭 MapLibre 默认的 attribution 控件：它固定挂在 bottom-right，
-    // 会与缩放控件叠在一起；下面手动挂到 bottom-left。
+    // 关闭 MapLibre 默认控件与版权条：默认版权条是 <details>，展开/折叠会重排整个控件尺寸并上下跳；
+    // 左下角版权信息改由 index.html 的 #map-attrib 固定按钮 + 绝对定位浮层实现。
     attributionControl: false,
   });
-  // 只保留左下角信息按钮（compact 版权条），去掉右上角 +/- 缩放按钮：
-  // 滚轮、双指和键盘已经能缩放，少一组浮层后地球左侧更干净。
-  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
 
   // ---- 自定义拖拽：灵敏度 0.62、短惯性、拖后抑制误触 click；不改变双指缩放/滚轮缩放
   (() => {
@@ -653,6 +650,24 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     } catch { /* 样式尚未就绪 */ }
   };
 
+  // 低缩放用 Blue Marble 球面贴图，zoom ≥ 4.35 显式切到 Esri 卫星瓦片并触发重绘。
+  // 不依赖 MapLibre 在长距离 flyTo 结束后自动重绘图层：部分显卡/浏览器会在放大后
+  // 留着一帧旧贴图，往返缩放一次才刷新；这里在 zoom/moveend 都显式同步一次。
+  let rasterHigh = null;
+  const syncRasterLayersForZoom = () => {
+    try {
+      const high = map.getZoom() >= 4.35;
+      if (high === rasterHigh) return;
+      if (!map.getLayer(LAYER.globe) || !map.getLayer(LAYER.imagery)) return;
+      rasterHigh = high;
+      map.setLayoutProperty(LAYER.globe, 'visibility', high ? 'none' : 'visible');
+      if (high) {
+        map.setLayoutProperty(LAYER.imagery, 'visibility', 'visible');
+        map.triggerRepaint();
+      }
+    } catch { /* 样式未就绪 */ }
+  };
+
   const applyProjectionAndSky = () => {
     try {
       map.setProjection({ type: 'globe' });
@@ -665,6 +680,8 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     applyLayerPrefs();
     updateCelestial(new Date());
     refreshNightTexture();
+    rasterHigh = null;
+    syncRasterLayersForZoom();
   };
   map.on('style.load', applyProjectionAndSky);
   map.once('idle', () => { addCelestialImages(); refreshNightTexture(); });
@@ -693,9 +710,22 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     const el = document.getElementById('panel');
     if (!el) return 0;
     if (el.classList.contains('is-collapsed')) return 0;
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.width >= window.innerWidth - 32) return 0;
-    return Math.round(window.innerWidth - r.left);
+    if (window.innerWidth <= 768) return 0; // 移动端是底部抽屉，不占右侧留白
+    // 用布局宽 offsetWidth + CSS right，不用 getBoundingClientRect：
+    // 展开时面板刚移除 is-collapsed，transform 过渡还在画面外，getBoundingClientRect 会读到负 left，
+    // 旧实现于是算出 inset=0，面板弹回来后地图仍留在整屏中心、被面板压住一半。
+    const width = el.offsetWidth;
+    if (width <= 0 || width >= window.innerWidth - 32) return 0;
+    let right = 16;
+    let marginRight = 0;
+    try {
+      const cs = getComputedStyle(el);
+      const rv = parseFloat(cs.right);
+      if (Number.isFinite(rv)) right = rv;
+      const mv = parseFloat(cs.marginRight);
+      if (Number.isFinite(mv)) marginRight = mv;
+    } catch { /* 忽略 */ }
+    return Math.round(width + Math.max(0, right) + Math.max(0, marginRight));
   };
 
   let padding = { right: 0, bottom: 0 };
@@ -706,8 +736,13 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     map.setPadding(padding);
     syncRayVisibility();
   });
-  map.on('zoom', syncRayVisibility);
-  map.on('moveend', updatePolarBackground);
+  map.on('zoom', () => { syncRayVisibility(); syncRasterLayersForZoom(); });
+  map.on('moveend', () => {
+    updatePolarBackground();
+    syncRasterLayersForZoom();
+    // 自动飞镜结束后强制补一帧，保证新缩放级别的卫星瓦片立刻请求并替换旧画面
+    try { map.triggerRepaint(); } catch { /* 忽略 */ }
+  });
   map.on('resize', () => {
     // 跨桌面/移动断点时 panelInset 会变（桌面右栏 → 移动底部抽屉），
     // 必须重算 right，不能沿用旧的 436px 把移动端地球中心顶出屏幕。
@@ -946,13 +981,14 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     },
 
     /**
-     * 定位到某点并放标点。
+     * 只更新机位圆点，不移动镜头。镜头飞行统一由 main.js 在 loadSite 里调一次 flyTo，
+     * 避免旧逻辑 setPoint 无右侧留白飞一次、数据返回后又带留白飞第二次造成画面抖动与旧帧残留。
      * @param {number} lat
      * @param {number} lon
-     * @param {number} [zoom] 给出时飞到该缩放级别
-     * @param {string} [label] 地名（显示在圆点上方，不遮地名）
+     * @param {number} [_zoom] 兼容旧调用，忽略
+     * @param {string} [_label]
      */
-    setPoint(lat, lon, zoom, label) {
+    setPoint(lat, lon, _zoom, _label) {
       setData(SRC.pin, [{
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [lon, lat] },
@@ -960,7 +996,6 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       }]);
       // 地图上不再叠第二份地名文字：城市本身已有矢量标注，重复标注会挤成一团
       setData(SRC.pinLabel, []);
-      if (typeof zoom === 'number') this.flyTo(lat, lon, zoom);
     },
 
     /** 画太阳方位虚线与大字标签。 */

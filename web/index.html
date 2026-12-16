@@ -34,23 +34,23 @@
   <meta name="apple-mobile-web-app-title" content="afterglow">
   <meta name="application-name" content="afterglow">
 
-  <link rel="manifest" href="manifest.webmanifest?v=202612170215">
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612170215">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612170215">
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612170215">
+  <link rel="manifest" href="manifest.webmanifest?v=202612170216">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612170216">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612170216">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612170216">
 
-  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612170215">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612170216">
 
   <link rel="preconnect" href="https://api.open-meteo.com" crossorigin>
   <link rel="preconnect" href="https://gibs.earthdata.nasa.gov" crossorigin>
-  <link rel="stylesheet" href="css/tokens.css?v=202612170215">
-  <link rel="stylesheet" href="css/tint.css?v=202612170215">
-  <link rel="stylesheet" href="css/layout.css?v=202612170215">
-  <link rel="stylesheet" href="css/components.css?v=202612170215">
-  <link rel="stylesheet" href="css/motion.css?v=202612170215">
-  <link rel="stylesheet" href="css/upgrade.css?v=202612170215">
-  <link rel="stylesheet" href="css/redesign.css?v=202612170215">
-  <link rel="stylesheet" href="css/v6.css?v=202612170215">
+  <link rel="stylesheet" href="css/tokens.css?v=202612170216">
+  <link rel="stylesheet" href="css/tint.css?v=202612170216">
+  <link rel="stylesheet" href="css/layout.css?v=202612170216">
+  <link rel="stylesheet" href="css/components.css?v=202612170216">
+  <link rel="stylesheet" href="css/motion.css?v=202612170216">
+  <link rel="stylesheet" href="css/upgrade.css?v=202612170216">
+  <link rel="stylesheet" href="css/redesign.css?v=202612170216">
+  <link rel="stylesheet" href="css/v6.css?v=202612170216">
 
   <style>
     /* MapLibre 控件位置：右下角，与左上角搜索框零重叠 */
@@ -87,6 +87,20 @@
 
   <!-- 地图：MapLibre 单引擎，滚轮缩放自然在 3D 地球与 2D 平面间过渡 -->
   <div id="map" role="application" aria-label="交互地图，点击任意位置查看该机位的朝晚霞预报"></div>
+
+  <!-- 左下角版权信息：按钮位置固定，面板绝对定位淡入，折叠不产生任何布局位移 -->
+  <div id="map-attrib" class="map-attrib">
+    <button id="map-attrib-toggle" class="map-attrib-toggle" type="button"
+            aria-label="地图数据来源与版权" aria-expanded="false" aria-controls="map-attrib-panel">
+      <span aria-hidden="true">i</span>
+    </button>
+    <div id="map-attrib-panel" class="map-attrib-panel" role="note" aria-hidden="true">
+      Imagery &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>, Maxar, Earthstar Geographics
+      &middot; Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors,
+      <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a>
+      &middot; Globe texture NASA Blue Marble &middot; Satellite NASA GIBS
+    </div>
+  </div>
 
   <!-- 左上角：微气候胶囊 + 搜索 -->
   <div class="hud-top-left">
@@ -336,6 +350,7 @@
     "image": "https://sysyqy.github.io/afterglow/assets/og-image.png"
   }
   </script>
-  <script type="module" src="js/main.js?v=202612170215"></script>
+  <script src="js/boot-guard.js?v=202612170216"></script>
+  <script type="module" src="js/main.js?v=202612170216"></script>
 </body>
 </html>

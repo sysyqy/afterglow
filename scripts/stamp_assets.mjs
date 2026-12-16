@@ -98,7 +98,7 @@ const changed = [];
 }
 
 // ---- web/js/**/*.js
-const SW_REG_RE = /(serviceWorker\.register\(\s*['"]\.\/sw\.js)(\?v=[^'"]*)?(['"]\))/g;
+const SW_REG_RE = /(serviceWorker\.register\(\s*['"]\.\/sw\.js)(\?v=[^'"]*)?(['"](?:\s*,\s*\{[^)]*\})?\s*\))/g;
 
 for (const file of walkJs(JS_DIR)) {
   const src = readFileSync(file, 'utf-8');

@@ -194,7 +194,48 @@ if (post.expandVisible !== 'visible') fails.push(`A9 折叠后展开按钮不可
 if (post.saved !== '1') fails.push('A9 折叠状态没存 localStorage');
 await page.screenshot({ path: path.join(OUT, 'a9-collapsed.png') });
 await page.click('#panel-expand');
-await page.waitForTimeout(700);
+await page.waitForTimeout(900);
+const reopened = await page.evaluate(() => {
+  const m = window.__afterglow.mapCtrl.map;
+  const c = window.__afterglow.mapCtrl.centerPx();
+  return {
+    collapsed: document.getElementById('panel').classList.contains('is-collapsed'),
+    padRight: m.getPadding().right,
+    cx: c.x,
+    vw: window.innerWidth,
+  };
+});
+notes.push(`A9 展开恢复: collapsed=${reopened.collapsed} padRight=${reopened.padRight} 地球中心x=${Math.round(reopened.cx)}`);
+if (reopened.collapsed) fails.push('A9 点展开钮后面板仍是折叠态');
+if (reopened.padRight !== 420) fails.push(`A9 展开后右侧留白应回到 420，实得 ${reopened.padRight}`);
+if (Math.abs(reopened.cx - (reopened.vw - reopened.padRight) / 2) > 4) {
+  fails.push(`A9 展开后地球中心应在剩余区域中间，实得 x=${Math.round(reopened.cx)}`);
+}
+
+// ============ A10 左下角版权浮层零位移 ============
+const attrBox = () => page.evaluate(() => {
+  const b = document.getElementById('map-attrib-toggle').getBoundingClientRect();
+  const p = document.getElementById('map-attrib-panel');
+  return {
+    x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height),
+    open: document.getElementById('map-attrib').classList.contains('is-open'),
+    panelOpacity: Number(getComputedStyle(p).opacity),
+    oldCtrl: !!document.querySelector('.maplibregl-ctrl-attrib'),
+  };
+});
+const a0 = await attrBox();
+await page.click('#map-attrib-toggle');
+await page.waitForTimeout(260);
+const a1 = await attrBox();
+await page.click('#map-attrib-toggle');
+await page.waitForTimeout(260);
+const a2 = await attrBox();
+notes.push(`A10 版权浮层: 展开前后按钮 (${a0.x},${a0.y},${a0.w}×${a0.h})→(${a1.x},${a1.y})→(${a2.x},${a2.y}) open ${a0.open}→${a1.open}→${a2.open} opacity=${a1.panelOpacity}`);
+if (a0.oldCtrl) fails.push('A10 旧的 MapLibre 版权控件仍在');
+if (a0.x !== a1.x || a0.y !== a1.y || a0.w !== a1.w || a0.h !== a1.h) fails.push('A10 展开后版权按钮发生位移或尺寸变化');
+if (a1.x !== a2.x || a1.y !== a2.y) fails.push('A10 折叠后版权按钮发生位移');
+if (a0.open || !a1.open || a2.open) fails.push('A10 版权浮层开合状态异常');
+if (!(a1.panelOpacity > 0.9)) fails.push(`A10 展开后版权面板未显示完全 opacity=${a1.panelOpacity}`);
 
 // ============ A11 搜索框文案 ============
 const ph = await page.evaluate(() => document.getElementById('search')?.placeholder);

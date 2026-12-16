@@ -5,17 +5,17 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS } from '../state/theme.js?v=202612170215';
+import { MODE_LABELS } from '../state/theme.js?v=202612170216';
 import {
   BASE_STYLES, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
-} from '../state/settings.js?v=202612170215';
-import { MODEL_LABELS } from '../services/weather.js?v=202612170215';
-import { solarPosition } from '../core/astro.js?v=202612170215';
-import { createProfileCanvas } from './profile-canvas.js?v=202612170215';
+} from '../state/settings.js?v=202612170216';
+import { MODEL_LABELS } from '../services/weather.js?v=202612170216';
+import { solarPosition } from '../core/astro.js?v=202612170216';
+import { createProfileCanvas } from './profile-canvas.js?v=202612170216';
 import {
   DEFAULT_AUTHOR, TEMPLATES, buildExportJson, buildPlainText, downloadBlob, renderPoster, renderPosterBlob,
-} from './poster-export.js?v=202612170215';
-import { SLOTS } from './viewmodel.js?v=202612170215';
+} from './poster-export.js?v=202612170216';
+import { SLOTS } from './viewmodel.js?v=202612170216';
 
 const $ = (id) => document.getElementById(id);
 
