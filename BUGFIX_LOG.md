@@ -1,6 +1,7 @@
 # 修改记录（2026-12-17）
 
 版本戳：`202612170308`（`web/sw.js` 与全部本地资源 `?v=` 同步）
+提交：`5cea4d9`（`main`，已推送并部署到 GitHub Pages，Actions 运行 `49881407344` 全部通过）
 提交范围：`web/`、`docs/`、`tests/`、`README.md`、`.github/workflows/ci.yml`
 
 ## 数据与评分

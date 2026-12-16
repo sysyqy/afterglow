@@ -71,11 +71,20 @@
 - `backup-gfs.jpg`：拦截主源后的备用 GFS 状态
 - `desktop-settings.jpg`、`mobile-settings.jpg`：设置面板（含“跟随系统”）
 
-## 四、没有验证的内容
+## 四、线上部署验证
+
+- 提交 `5cea4d9` 已推送 `main`；GitHub Actions 运行 `49881407344` 的 verify、build、deploy 三个 job 全部 success。
+- `https://sysyqy.github.io/afterglow/` 返回 200，资源版本戳 `?v=202612170308`；`/afterglow/sitemap.xml` 返回 200；title 为“晚霞预报 · 朝霞火烧云指数与卫星云图 | Afterglow”。
+- 线上冷启动 Playwright 验证（带 `live` 查询参数绕过本地缓存）：
+  - 桌面 1440×900 深色：版本 202612170308，`data-surface=dark`，越秀区，徽标“主数据源 · ECMWF”，数据时间 03:14，依据卡含 ECMWF IFS 025 / 0.25° / CAMS AOD / 地形，`scrollWidth=1440`，console/pageerror 0 条。
+  - 手机 390×844 浅色：版本 202612170308，`data-surface=light`，越秀区，徽标“主数据源 · ECMWF”，`scrollWidth=390`，console/pageerror 0 条。
+  - 两端点击 `#btn-refresh`：`aria-busy=true` → 完成 toast“已刷新为最新数据”，地名与面板保持，`aria-busy=false`。
+
+## 五、没有验证的内容
 
 - Firefox、Safari、iOS/Android 真机上的触控、滚动、全屏与 PWA 安装。
 - PNG 文件实际下载保存（headless 只确认无报错，未拦截到 download 事件）。
-- 线上 GitHub Pages 部署后的最终缓存刷新与 Service Worker 更新（推送后由 CI 与线上打开补验，以最终部署结果为准）。
+- 线上 Service Worker 旧版本客户端升级过程（线上验证使用无缓存的新上下文，未模拟已安装旧 SW 的浏览器升级）。
 - 真实弱网与高延迟下的交互帧率、Lighthouse 跑分。
 - 长时间挂机（> 30 分钟）下流星、云图动画循环、2D/3D 切换的内存与帧率。
 - 浏览器定位授权允许/拒绝两条路径（本轮用带经纬度参数的直达链接加载）。
