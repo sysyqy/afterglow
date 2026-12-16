@@ -5,17 +5,17 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS, MODES } from '../state/theme.js?v=202612162306';
+import { MODE_LABELS, MODES } from '../state/theme.js?v=202612162359';
 import {
   BASE_STYLES, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
-} from '../state/settings.js?v=202612162306';
-import { MODEL_LABELS } from '../services/weather.js?v=202612162306';
-import { solarPosition } from '../core/astro.js?v=202612162306';
-import { createProfileCanvas } from './profile-canvas.js?v=202612162306';
+} from '../state/settings.js?v=202612162359';
+import { MODEL_LABELS } from '../services/weather.js?v=202612162359';
+import { solarPosition } from '../core/astro.js?v=202612162359';
+import { createProfileCanvas } from './profile-canvas.js?v=202612162359';
 import {
   DEFAULT_AUTHOR, TEMPLATES, buildExportJson, buildPlainText, downloadBlob, renderPoster, renderPosterBlob,
-} from './poster-export.js?v=202612162306';
-import { SLOTS } from './viewmodel.js?v=202612162306';
+} from './poster-export.js?v=202612162359';
+import { SLOTS } from './viewmodel.js?v=202612162359';
 
 const $ = (id) => document.getElementById(id);
 
@@ -271,6 +271,16 @@ export function createRenderer({
   // ---------------------------------------------------------------- 三模型
   function renderModels(slot) {
     const models = slot.models || [];
+    const totalModels = models.length || 3;
+    const onlineModels = models.filter((m) => m.score !== null && m.score !== undefined).length;
+    const badge = document.getElementById('models-online');
+    if (badge) {
+      badge.textContent = `${onlineModels}/${totalModels} 模型在线`;
+      badge.classList.toggle('is-partial', onlineModels < totalModels);
+      badge.title = onlineModels < totalModels
+        ? '部分模型超时或限流，综合分已按在线模型归一'
+        : '三套模型均返回可用数据';
+    }
     // 三个模型常常给出同一句诊断（比如三个都是"头顶 85 km 内低云达 100%"），
     // 每行都重复一遍会占掉半屏。相同的文案只在出现多次时合并成一行显示，
     // 各模型自己的分数与进度条保留。
@@ -294,6 +304,8 @@ export function createRenderer({
         } else {
           blockHtml = `<div class="model-block">${esc(m.blockedReason)}</div>`;
         }
+      } else if (missing) {
+        blockHtml = `<div class="model-block model-block-error">${esc(m.error || '本次未返回可用数据')}</div>`;
       }
       return `
         <div class="model-row ${missing ? 'is-missing' : ''} ${blocked}">
@@ -657,99 +669,185 @@ export function createRenderer({
     if (active) requestAnimationFrame(() => moveThemePill(active, true));
   }
 
-  // ---------------------------------------------------------------- 抽屉
-  // 三段式抽屉的 translateY 百分比（值越大小，露出越少）。
-  // mid 从 0.26 调到 0.46：0.26 会露出 74% 屏高（624px），把地图和
-  // 气候角标整个盖住（线上移动端截图确认）。0.46 露出 54%（456px），
-  // 地图 + 角标 + 判决卡 + 时段卡都可见，往下拖可看全部。
-  const SNAP = { low: 0.72, mid: 0.46, high: 0.06 };
+  // ---------------------------------------------------------------- 抽屉（三档：收起 / 半屏 / 全屏）
+  // 用「可见高度」而不是百分比定义三档：
+  //   low  收起：只露出把手 + 地点标题（约 15vh，96–132px）
+  //   mid  半屏：露出 50vh，地图 + 气候角标仍可见
+  //   high 全屏：贴到安全区顶部（面板自身 max-height 会扣掉刘海）
+  const SNAP_LABELS = { low: '收起', mid: '半屏', high: '全屏' };
+  const SNAP_ORDER = ['low', 'mid', 'high'];
   let snap = 'mid';
   let dragging = false;
+  let dragPointer = null;
   let dragStartY = 0;
-  let dragStartTranslate = 0;
+  let dragStartTime = 0;
+  let dragStartOffset = 0;
+  let dragCurrentOffset = 0;
+  let dragLastY = 0;
+  let dragLastTime = 0;
+  let dragVelocity = 0;
+  let dragMoved = false;
 
   const isMobile = () => window.matchMedia('(max-width: 768px)').matches;
 
-  // 抽屉目标位移（像素）：面板高度超过「想露出的高度」时下移超出部分。
-  // applySnap 与拖拽起始共用它，避免两套基准差 ~100px 导致手指一碰就跳（#11）。
+  function snapVisibleHeight(next) {
+    const vh = window.innerHeight;
+    if (next === 'low') return Math.max(96, Math.min(136, Math.round(vh * 0.15)));
+    if (next === 'mid') return Math.round(vh * 0.5);
+    return vh;
+  }
+
   function snapOffset(next) {
     const panelH = els.panel.offsetHeight || 0;
-    const wantShown = Math.round((1 - SNAP[next]) * window.innerHeight);
+    const wantShown = Math.min(panelH, snapVisibleHeight(next));
     return Math.max(0, panelH - wantShown);
   }
 
+  function currentTranslateY() {
+    const tr = getComputedStyle(els.panel).transform;
+    if (!tr || tr === 'none') return 0;
+    const m = /matrix\(([^)]+)\)/.exec(tr);
+    if (m) {
+      const vals = m[1].split(',');
+      const ty = Number(vals[5]);
+      if (Number.isFinite(ty)) return ty;
+    }
+    return snapOffset(snap);
+  }
+
   function applySnap(next, animate = true) {
-    snap = next;
+    snap = SNAP_ORDER.includes(next) ? next : 'mid';
     if (!isMobile()) {
       els.panel.style.transform = '';
       els.panel.removeAttribute('data-snap');
+      els.panel.removeAttribute('data-snap-label');
       document.documentElement.style.setProperty('--drawer-h', '0px');
+      if (els.handle) els.handle.setAttribute('aria-valuenow', String(SNAP_ORDER.indexOf(snap)));
       return;
     }
-    els.panel.setAttribute('data-snap', next);
+    els.panel.setAttribute('data-snap', snap);
+    els.panel.setAttribute('data-snap-label', SNAP_LABELS[snap]);
     els.panel.classList.toggle('is-dragging', !animate);
-    // 位移量 = 面板自身高度 − 想露出的高度（都按像素算）。
-    //
-    // 面板是 bottom:0 + max-height:88vh 定位：内容少时 offsetHeight 就是
-    // 内容高（426px 左右），内容多时能撑到 88vh（692px）。
-    // 旧版直接 max(0, panelH − wantShown) 会让「内容矮」时 offset=0，
-    // 于是面板整个露出来、盖住地图和气候角标（线上移动端截图确认）。
-    // 所以先把面板高度钉到「想让出的高度」上限：
-    // panelH 超过 wantShown 时才往下移，露不出的部分靠 panel-scroll 滚动。
-    const offset = snapOffset(next);
+    const offset = snapOffset(snap);
     els.panel.style.transform = `translateY(${offset}px)`;
-    // Bug 3：把抽屉露出的高度写给 CSS 变量，缩放控件据此上移，
-    // 保证任何状态下都不被抽屉盖住（真机截图里 - 号与指南针被压住大半）。
-    const shown = Math.round((1 - SNAP[next]) * window.innerHeight);
+    const panelH = els.panel.offsetHeight || 0;
+    const shown = Math.max(0, Math.round(panelH - offset));
     document.documentElement.style.setProperty('--drawer-h', `${shown}px`);
+    if (els.handle) {
+      els.handle.setAttribute('aria-valuenow', String(SNAP_ORDER.indexOf(snap)));
+      els.handle.setAttribute('aria-valuetext', `面板${SNAP_LABELS[snap]}`);
+    }
     if (animate) {
-      setTimeout(() => els.panel.classList.remove('is-dragging'), 360);
+      clearTimeout(applySnap._t);
+      applySnap._t = setTimeout(() => els.panel.classList.remove('is-dragging'), 380);
     }
   }
 
-  // 首屏初始化：原来只在拖拽/点击时调 applySnap，--drawer-h 是空的，
-  // 缩放控件没上移（实测重叠 143px）。
   applySnap('mid', false);
+
+  function cycleSnap(from, dir) {
+    const i = SNAP_ORDER.indexOf(from);
+    const next = Math.max(0, Math.min(2, i + dir));
+    applySnap(SNAP_ORDER[next]);
+  }
 
   function bindDrawer() {
     if (!els.handle) return;
     const onStart = (e) => {
-      if (!isMobile()) return;
+      if (!isMobile() || dragging) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       dragging = true;
-      dragStartY = e.touches ? e.touches[0].clientY : e.clientY;
-      dragStartTranslate = snapOffset(snap);
+      dragPointer = e.pointerId;
+      dragStartY = e.clientY;
+      dragLastY = e.clientY;
+      dragLastTime = performance.now();
+      dragStartTime = dragLastTime;
+      dragVelocity = 0;
+      dragMoved = false;
+      dragStartOffset = currentTranslateY();
+      dragCurrentOffset = dragStartOffset;
       els.panel.classList.add('is-dragging');
+      els.handle.classList.add('is-grabbing');
+      try { els.handle.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      document.body.classList.add('drawer-dragging');
+      e.preventDefault();
     };
     const onMove = (e) => {
-      if (!dragging) return;
-      const y = e.touches ? e.touches[0].clientY : e.clientY;
+      if (!dragging || e.pointerId !== dragPointer) return;
+      const y = e.clientY;
+      const now = performance.now();
+      const dt = now - dragLastTime;
+      if (dt > 0) {
+        const v = (y - dragLastY) / dt;
+        dragVelocity = dragVelocity * 0.65 + v * 0.35;
+        dragLastY = y;
+        dragLastTime = now;
+      }
       const dy = y - dragStartY;
-      const next = Math.max(0, Math.min(window.innerHeight * 0.9, dragStartTranslate + dy));
-      els.panel.style.transform = `translateY(${next.toFixed(0)}px)`;
+      if (Math.abs(dy) > 4) dragMoved = true;
+      const minOff = snapOffset('high');
+      const maxOff = snapOffset('low');
+      const raw = dragStartOffset + dy;
+      let next;
+      if (raw < minOff) next = minOff - Math.min(26, (minOff - raw) * 0.22);
+      else if (raw > maxOff) next = maxOff + Math.min(30, (raw - maxOff) * 0.28);
+      else next = raw;
+      dragCurrentOffset = next;
+      els.panel.style.transform = `translateY(${next.toFixed(1)}px)`;
+      if (e.cancelable) e.preventDefault();
     };
-    const onEnd = (e) => {
-      if (!dragging) return;
+    const finish = (e, cancelled = false) => {
+      if (!dragging || (e.pointerId !== undefined && e.pointerId !== dragPointer)) return;
       dragging = false;
-      const y = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
-      const dy = y - dragStartY;
-      // 向上滑展开，向下滑收起
-      if (dy < -40) applySnap(snap === 'low' ? 'mid' : 'high');
-      else if (dy > 40) applySnap(snap === 'high' ? 'mid' : 'low');
-      else applySnap(snap);
+      const elapsed = performance.now() - dragStartTime;
+      try { els.handle.releasePointerCapture(dragPointer); } catch { /* ignore */ }
+      els.handle.classList.remove('is-grabbing');
+      document.body.classList.remove('drawer-dragging');
+      dragPointer = null;
+      if (cancelled) { applySnap(snap); return; }
+      // 轻点把手：收起 ↔ 半屏；全屏回半屏
+      if (!dragMoved && elapsed < 320) {
+        if (snap === 'low') applySnap('mid');
+        else if (snap === 'high') applySnap('mid');
+        else applySnap('low');
+        return;
+      }
+      // 快速甩动优先走一档：上滑展开，下滑收起
+      let nextKey;
+      if (Math.abs(dragVelocity) > 0.55) {
+        const idx = SNAP_ORDER.indexOf(snap);
+        const dir = dragVelocity < 0 ? 1 : -1;
+        nextKey = SNAP_ORDER[Math.max(0, Math.min(2, idx + dir))];
+      } else {
+        const projected = dragCurrentOffset + dragVelocity * 170;
+        let bestD = Infinity;
+        nextKey = snap;
+        for (const key of SNAP_ORDER) {
+          const d = Math.abs(projected - snapOffset(key));
+          if (d < bestD) { bestD = d; nextKey = key; }
+        }
+      }
+      const prev = snap;
+      applySnap(nextKey);
+      if (prev !== snap && typeof navigator.vibrate === 'function') {
+        try { navigator.vibrate(6); } catch { /* ignore */ }
+      }
     };
-    els.handle.addEventListener('touchstart', onStart, { passive: true });
-    // 拖动手柄时阻止 iOS 下拉刷新/橡皮筋：必须 passive:false 才能 preventDefault
-    els.handle.addEventListener('touchmove', (e) => {
-      if (dragging) e.preventDefault();
-      onMove(e);
-    }, { passive: false });
-    els.handle.addEventListener('touchend', onEnd);
-    els.handle.addEventListener('mousedown', onStart);
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onEnd);
+    const onUp = (e) => finish(e, false);
+    const onCancel = (e) => finish(e, true);
+    els.handle.addEventListener('pointerdown', onStart);
+    els.handle.addEventListener('pointermove', onMove);
+    els.handle.addEventListener('pointerup', onUp);
+    els.handle.addEventListener('pointercancel', onCancel);
+    els.handle.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); cycleSnap(snap, 1); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); cycleSnap(snap, -1); }
+      else if (e.key === 'Home') { e.preventDefault(); applySnap('low'); }
+      else if (e.key === 'End') { e.preventDefault(); applySnap('high'); }
+    });
   }
 
-  // 视口变化时重算抽屉高度（转屏 / resize）——只注册这一处，旧版 bindDrawer 里重复了一次
+  // 视口变化时重算抽屉高度（转屏 / resize）——只注册这一处
   window.addEventListener('resize', () => applySnap(snap, false));
 
   // ---------------------------------------------------------------- 事件绑定
@@ -1274,6 +1372,17 @@ export function createRenderer({
 
     applySnap,
     isMobile,
+
+    /** 空格快捷键：播放/暂停时光滑块。 */
+    toggleTimelinePlay() {
+      const btn = document.getElementById('timeline-play');
+      if (!btn || btn.disabled) return false;
+      btn.click();
+      return true;
+    },
+
+    /** 是否有设置抽屉 / 导出工坊弹层打开。 */
+    hasOpenOverlay: () => workshopOpen || settingsOpen,
 
     /** 搜索框元素（geocoding 绑定用）。 */
     getSearchEls: () => ({ input: els.searchInput, list: els.searchList }),

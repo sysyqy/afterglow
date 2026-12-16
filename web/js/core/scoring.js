@@ -35,7 +35,7 @@ export const CONFIDENCE_MEDIUM_MAX = 28.0;
 
 /** 万里无云时火烧云得分上限。严格低于 20。
  *  单一来源（B6）：从 raymarch.js 导入，不再重复定义。 */
-import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612162306';
+import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612162359';
 export { CLEAR_SKY_SCORE_CAP };
 
 /** 地形遮挡仰角超过此值必须输出诊断文案。 */

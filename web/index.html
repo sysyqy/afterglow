@@ -8,19 +8,41 @@
   <meta name="description" content="朝霞与晚霞预报：点击地图任意机位，实时推演 400 公里光路上的云层遮挡，三套数值模型独立评分，告诉你今天值不值得出门。">
   <title>afterglow · 朝霞与晚霞预报</title>
 
-  <link rel="manifest" href="manifest.webmanifest?v=202612162306">
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612162306">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612162306">
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612162306">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="afterglow">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:url" content="https://sysyqy.github.io/afterglow/">
+  <meta property="og:title" content="afterglow · 朝霞与晚霞预报">
+  <meta property="og:description" content="400 公里光路剖面、三套气象模型独立评分、动态卫星云图与连续天色。打开就知道今天值不值得出门追霞。">
+  <meta property="og:image" content="https://sysyqy.github.io/afterglow/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="afterglow 朝霞与晚霞预报：地球弧线上一道霞光与太阳微光">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="afterglow · 朝霞与晚霞预报">
+  <meta name="twitter:description" content="400 公里光路剖面、三套气象模型独立评分、动态卫星云图与连续天色。">
+  <meta name="twitter:image" content="https://sysyqy.github.io/afterglow/assets/og-image.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="afterglow">
+  <meta name="application-name" content="afterglow">
 
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.css">
+  <link rel="manifest" href="manifest.webmanifest?v=202612162359">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612162359">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612162359">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612162359">
 
-  <link rel="stylesheet" href="css/tokens.css?v=202612162306">
-  <link rel="stylesheet" href="css/tint.css?v=202612162306">
-  <link rel="stylesheet" href="css/layout.css?v=202612162306">
-  <link rel="stylesheet" href="css/components.css?v=202612162306">
-  <link rel="stylesheet" href="css/motion.css?v=202612162306">
-  <link rel="stylesheet" href="css/upgrade.css?v=202612162306">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612162359">
+
+  <link rel="preconnect" href="https://api.open-meteo.com" crossorigin>
+  <link rel="preconnect" href="https://gibs.earthdata.nasa.gov" crossorigin>
+  <link rel="stylesheet" href="css/tokens.css?v=202612162359">
+  <link rel="stylesheet" href="css/tint.css?v=202612162359">
+  <link rel="stylesheet" href="css/layout.css?v=202612162359">
+  <link rel="stylesheet" href="css/components.css?v=202612162359">
+  <link rel="stylesheet" href="css/motion.css?v=202612162359">
+  <link rel="stylesheet" href="css/upgrade.css?v=202612162359">
 
   <style>
     /* MapLibre 控件位置：右下角，与左上角搜索框零重叠 */
@@ -111,8 +133,10 @@
 
   <!-- 信息面板（桌面右侧悬浮 / 移动底部抽屉） -->
   <aside id="panel" class="panel glass" aria-label="晚霞预报详情">
-    <div id="drawer-handle" class="drawer-handle" role="separator"
-         aria-label="拖拽展开或收起"></div>
+    <div id="drawer-handle" class="drawer-handle" role="slider" tabindex="0"
+         aria-label="面板高度，三档：收起、半屏、全屏" aria-orientation="vertical"
+         aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-valuetext="面板半屏"
+         title="拖动或点按切换：收起 / 半屏 / 全屏"></div>
 
     <div id="panel-scroll" class="panel-scroll">
       <header class="place-head">
@@ -168,7 +192,10 @@
         </section>
 
         <section class="section">
-          <h2 class="section-title">三模型独立评分</h2>
+          <div class="section-heading">
+            <h2 class="section-title">三模型独立评分</h2>
+            <span id="models-online" class="models-online" aria-live="polite">3/3 模型在线</span>
+          </div>
           <p class="section-note">每套模型各自跑完整条 400 km 光路，不先平均再打分。</p>
           <div id="models" class="models"></div>
         </section>
@@ -185,7 +212,7 @@
 
         <section class="section">
           <h2 class="section-title">400 km 光路剖面</h2>
-          <p class="section-note">悬浮或点击查看沿途云量与挡光状态。</p>
+          <p class="section-note">悬浮、点按或左右拖动，查看 0–400 km 每一公里处的云量、高度与光路衰减。</p>
           <div class="profile">
             <canvas id="profile-canvas" class="profile-canvas"
                     aria-label="400 公里垂直大气光路剖面图"></canvas>
@@ -273,6 +300,6 @@
 
   <div id="toast" class="toast glass-raised" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/main.js?v=202612162306"></script>
+  <script type="module" src="js/main.js?v=202612162359"></script>
 </body>
 </html>

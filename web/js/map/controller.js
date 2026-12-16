@@ -11,9 +11,9 @@
  * 坐标顺序：MapLibre 一律 `[lon, lat]`。对外接口传 `(lat, lon)`，在入口处转换。
  */
 
-import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.mjs';
-import { compass16, compassZh } from '../core/compass.js?v=202612162306';
-import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612162306';
+import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612162359';
+import { compass16, compassZh } from '../core/compass.js?v=202612162359';
+import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612162359';
 
 export { compass16, compassZh };
 

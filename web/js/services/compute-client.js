@@ -5,8 +5,8 @@
  * Worker 不可用（老浏览器 / 模块 Worker 被拦）时退回主线程同步计算，行为不变。
  */
 
-import { computeSlots } from '../core/slotcalc.js?v=202612162306';
-import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612162306';
+import { computeSlots } from '../core/slotcalc.js?v=202612162359';
+import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612162359';
 
 export { NIGHT_TILE_SIZE };
 
@@ -23,7 +23,7 @@ function getWorker() {
   if (worker) return worker;
   if (typeof Worker === 'undefined') return null;
   try {
-    worker = new Worker(new URL('../workers/compute.worker.js?v=202612162306', import.meta.url), {
+    worker = new Worker(new URL('../workers/compute.worker.js?v=202612162359', import.meta.url), {
       type: 'module',
       name: 'afterglow-compute',
     });

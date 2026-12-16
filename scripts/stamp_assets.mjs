@@ -55,7 +55,7 @@ if (!STAMP_RE.test(stamp)) {
 const HTML_RE = /(\b(?:href|src))="([^"#:?]+\.(?:css|js|webmanifest|svg|png))(?:\?v=[^"]*)?"/g;
 
 /** JS：相对导入说明符（带或不带 ?v=） */
-const SPEC_RE = /(['"])(\.{1,2}\/[^'"\s]+?\.js)(\?v=[^'"]*)?\1/g;
+const SPEC_RE = /(['"])(\.{1,2}\/[^'"\s]+?\.m?js)(\?v=[^'"]*)?\1/g;
 const IMPORT_LINE_RE = /\bfrom\s*['"]|import\s*\(|^\s*(?:import|export)\b|new\s+URL\s*\(/;
 
 function walkJs(dir, out = []) {
@@ -98,15 +98,24 @@ const changed = [];
 }
 
 // ---- web/js/**/*.js
+const SW_REG_RE = /(serviceWorker\.register\(\s*['"]\.\/sw\.js)(\?v=[^'"]*)?(['"]\))/g;
+
 for (const file of walkJs(JS_DIR)) {
   const src = readFileSync(file, 'utf-8');
   let touched = false;
   const out = src.split('\n').map((line) => {
-    if (!IMPORT_LINE_RE.test(line)) return line;
-    return line.replace(SPEC_RE, (m, q, spec, old) => {
+    let next = line;
+    if (next.includes('serviceWorker.register') && next.includes('./sw.js')) {
       touched = true;
-      return `${q}${spec}?v=${stamp}${q}`;
-    });
+      next = next.replace(SW_REG_RE, (m, head, oldQ, tail) => `${head}?v=${stamp}${tail}`);
+    }
+    if (IMPORT_LINE_RE.test(next)) {
+      next = next.replace(SPEC_RE, (m, q, spec, old) => {
+        touched = true;
+        return `${q}${spec}?v=${stamp}${q}`;
+      });
+    }
+    return next;
   }).join('\n');
   if (touched && !checkOnly && out !== src) {
     writeFileSync(file, out, 'utf-8');
@@ -118,6 +127,26 @@ for (const file of walkJs(JS_DIR)) {
         problems.push(`${rel(file)} 版本戳不一致：${m[2]}${m[3] || '（无）'}`);
       }
     }
+    for (const m of out.matchAll(SW_REG_RE)) {
+      if (m[2] !== `?v=${stamp}`) {
+        problems.push(`${rel(file)} Service Worker 注册版本戳不一致：sw.js${m[2] || '（无）'}`);
+      }
+    }
+  }
+}
+
+// ---- web/sw.js：离线缓存版本与静态资源戳保持一致
+const SW_FILE = path.join(WEB, 'sw.js');
+if (statSync(SW_FILE, { throwIfNoEntry: false })) {
+  const swSrc = readFileSync(SW_FILE, 'utf-8');
+  const swNext = swSrc.replace(/const VERSION = '[^']*';/, `const VERSION = '${stamp}';`);
+  if (!checkOnly && swNext !== swSrc) {
+    writeFileSync(SW_FILE, swNext, 'utf-8');
+    changed.push(rel(SW_FILE));
+  }
+  const finalSw = readFileSync(SW_FILE, 'utf-8');
+  if (!finalSw.includes(`const VERSION = '${stamp}';`)) {
+    problems.push(`web/sw.js 缓存版本不一致（期望 '${stamp}'）`);
   }
 }
 

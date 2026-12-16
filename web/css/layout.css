@@ -351,12 +351,17 @@ body::before {
     right: 0;
     bottom: 0;
     width: 100%;
-    max-height: 88vh;
+    /* 全屏档贴到安全区顶部；低版本浏览器退回 92vh */
+    max-height: 92vh;
+    max-height: 92dvh;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     border-bottom: 0;
     /* 拖拽时由 JS 改 transform，这里只定过渡 */
     transition: transform var(--dur-base) var(--ease-ios);
     will-change: transform;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
   }
 
   .panel.is-dragging {

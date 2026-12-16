@@ -46,7 +46,7 @@ import {
   sunApparent,
   solarPosition,
   refractionSaemundsson,
-} from '../core/astro.js?v=202612162306';
+} from '../core/astro.js?v=202612162359';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;

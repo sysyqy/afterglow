@@ -32,12 +32,14 @@ await page.evaluate(() => window.__afterglow.mapCtrl.flyTo(23.1065, 113.3245, 12
 await page.waitForTimeout(3000);
 
 await page.click('#btn-satellite');
-await page.waitForTimeout(9000);
+// Capabilities 文档实测可达 10 秒左右：等到状态条出现成像时间再断言，避免固定等待偶发误判
+await page.waitForFunction(() => /成像/.test(document.getElementById('satellite-bar')?.textContent || ''), { timeout: 25000 }).catch(() => {});
+await page.waitForTimeout(600);
 
 const info = await page.evaluate(() => {
   const m = window.__afterglow.mapCtrl.map;
   const layers = m.getStyle().layers.map((l) => ({ id: l.id, type: l.type }));
-  const satLayer = layers.find((l) => /satellite|gibs|himawari|goes/i.test(l.id));
+  const satLayer = layers.find((l) => l.id === 'gibs-satellite-layer') || layers.find((l) => /gibs|himawari|goes/i.test(l.id));
   let src = null;
   if (satLayer) {
     const s = m.getSource(satLayer.id) || m.getSource('satellite-src');
@@ -90,7 +92,8 @@ await page.screenshot({ path: path.join(OUT, 'satellite-z12.png') });
 
 // 欧洲无覆盖提示
 await page.evaluate(() => window.__afterglow.mapCtrl.flyTo(48.8566, 2.3522, 6, 420));
-await page.waitForTimeout(4000);
+await page.waitForFunction(() => /暂无|不支持/.test(document.getElementById('satellite-bar')?.textContent || ''), { timeout: 15000 }).catch(() => {});
+await page.waitForTimeout(600);
 const euBar = await page.evaluate(() => document.getElementById('satellite-bar')?.textContent.trim().slice(0, 80));
 notes.push(`欧洲提示: "${euBar}"`);
 if (!/暂无|不支持/.test(euBar || '')) fails.push('A4 欧洲无覆盖提示缺失');

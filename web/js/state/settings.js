@@ -4,6 +4,7 @@
  * 字段
  * ----
  * - homeCity   默认常驻城市 { name, lat, lon } | null
+ * - lastCity   上次成功查看的机位 { name, lat, lon } | null（定位失败兜底用）
  * - tempUnit   温度单位 'c' | 'f'
  * - speedUnit  风速单位 'ms' | 'kmh'
  * - timeFormat 时间格式 '24h' | '12h'
@@ -16,6 +17,7 @@ const STORAGE_KEY = 'afterglow.settings.v1';
 
 export const DEFAULT_SETTINGS = {
   homeCity: null,
+  lastCity: null,
   tempUnit: 'c',
   speedUnit: 'ms',
   timeFormat: '24h',
@@ -57,6 +59,7 @@ function sanitize(raw) {
   const out = { ...DEFAULT_SETTINGS };
   if (!raw || typeof raw !== 'object') return out;
   out.homeCity = sanitizeHome(raw.homeCity);
+  out.lastCity = sanitizeHome(raw.lastCity);
   if (raw.tempUnit === 'c' || raw.tempUnit === 'f') out.tempUnit = raw.tempUnit;
   if (raw.speedUnit === 'ms' || raw.speedUnit === 'kmh') out.speedUnit = raw.speedUnit;
   if (raw.timeFormat === '24h' || raw.timeFormat === '12h') out.timeFormat = raw.timeFormat;

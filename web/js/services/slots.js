@@ -4,8 +4,8 @@
  * 四个时段共用同一份数据包，只按各自的时刻与方位角取值。
  */
 
-import { solarEvents, solarPosition } from '../core/astro.js?v=202612162306';
-import { deriveSite, fetchSiteBundle } from './weather.js?v=202612162306';
+import { solarEvents, solarPosition } from '../core/astro.js?v=202612162359';
+import { deriveSite, fetchSiteBundle } from './weather.js?v=202612162359';
 
 export const SLOTS = [
   { key: 'todaySunrise', kind: 'sunrise', dayOffset: 0, label: '今早朝霞' },

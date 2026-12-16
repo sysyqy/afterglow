@@ -1,15 +1,19 @@
 {
+  "id": "./",
   "name": "afterglow · 朝霞与晚霞预报",
   "short_name": "afterglow",
   "description": "点击地图任意机位，实时推演 400 公里光路上的云层遮挡，三套数值模型独立评分。",
   "lang": "zh-CN",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#FAF9F5",
   "theme_color": "#D97757",
   "categories": ["photo", "weather", "utilities"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "assets/icon-192.png",
@@ -21,13 +25,42 @@
       "src": "assets/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "assets/logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "今朝朝霞",
+      "short_name": "今朝",
+      "description": "查看今天日出的朝霞预报",
+      "url": "./?slot=todaySunrise",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "今晚晚霞",
+      "short_name": "今晚",
+      "description": "查看今天日落的晚霞预报",
+      "url": "./?slot=todaySunset",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "明晚晚霞",
+      "short_name": "明晚",
+      "description": "查看明天日落的晚霞预报",
+      "url": "./?slot=tomorrowSunset",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

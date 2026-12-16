@@ -4,8 +4,8 @@
  * - kind='night'：64×64 昼夜明暗瓦片像素。
  */
 
-import { computeSlots } from '../core/slotcalc.js?v=202612162306';
-import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612162306';
+import { computeSlots } from '../core/slotcalc.js?v=202612162359';
+import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612162359';
 
 self.onmessage = (event) => {
   const { id, kind, payload } = event.data || {};

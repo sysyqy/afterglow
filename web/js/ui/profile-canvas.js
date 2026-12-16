@@ -8,7 +8,10 @@
  * - 高/中/低三层云分布与透明度
  * - 阳光切线光束（从太阳方向射来，穿过各距离段）
  *
- * 交互：鼠标悬浮 / 手指点击查看沿途各距离段的云量与挡光状态。
+ * 交互
+ * ----
+ * 鼠标悬浮 / 手指按住左右滑动 / Pointer 拖拽，按 1 km 粒度查看 0–400 km
+ * 每一点的云量、光束海拔与光路透射/衰减；不再只能点一下。
  *
  * 坐标约定
  * --------
@@ -18,21 +21,8 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, segmentTransmittance, rayHeightKm,
-} from '../core/raymarch.js?v=202612162306';
+} from '../core/raymarch.js?v=202612162359';
 
-/**
- * 颜色字符串 + 透明度 → `rgba()`。
- *
- * `theme.js` 输出的 `--accent` 是 `rgb(r, g, b)` 格式（天色连续插值的产物），
- * 而旧代码按十六进制拼 `${accent}66` 得到 `#D9775766`。两种格式混用会让
- * `addColorStop` 拿到 `rgb(224, 137, 72)66` 这种非法值直接抛异常，
- * 整个渲染链断掉、面板显示"数据没取到"。
- * 这里统一收口，两种输入都吃。
- *
- * @param {string} color `rgb(r, g, b)` 或 `#RRGGBB`
- * @param {number} alpha 0~1
- * @returns {string} `rgba(r, g, b, a)`；无法解析时原样返回
- */
 function toRgba(color, alpha) {
   const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(color || '');
   if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
@@ -55,36 +45,27 @@ const R_EARTH = 6371.0;
 /** 计入折射的等效半径系数。 */
 const REFRACTION = 1.17;
 
-/** 云层配色。 */
 const LAYER_COLORS = {
   low: { base: 'rgba(142, 138, 128,', label: '低云' },
   mid: { base: 'rgba(168, 160, 146,', label: '中云' },
   high: { base: 'rgba(196, 188, 172,', label: '高云' },
 };
 
-/**
- * 地球弧面在距离 d 处的下沉量（km）。
- */
 function sagKm(d) {
   const r = R_EARTH * REFRACTION;
   return r - Math.sqrt(r * r - d * d);
 }
 
-/**
- * 创建剖面图。
- *
- * @param {Object} opts
- * @param {HTMLCanvasElement} opts.canvas
- * @param {HTMLElement} [opts.tip] 悬浮提示元素
- * @returns {{draw, destroy}}
- */
 export function createProfileCanvas({ canvas, tip }) {
   const ctx = canvas.getContext('2d');
   let model = null;
   let dpr = 1;
   let W = 0;
   let H = 0;
-  let hoverIndex = -1;
+  /** 当前查看的距离（整数 km，0~400；null 表示未悬停）。 */
+  let hoverKm = null;
+  let activePointer = null;
+  let touchActive = false;
 
   const PAD = { left: 8, right: 8, top: 14, bottom: 22 };
 
@@ -103,22 +84,51 @@ export function createProfileCanvas({ canvas, tip }) {
   const xOf = (dKm) => PAD.left + (dKm / MAX_DISTANCE_KM) * plotW();
   const yOf = (hKm) => PAD.top + (1 - hKm / MAX_HEIGHT_KM) * plotH();
 
-  /** 读 CSS 变量。 */
   const cssVar = (name, fallback) => {
     const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     return v || fallback;
   };
 
   /**
-   * 画图。
-   *
-   * @param {Object} data
-   * @param {Array} data.points 光路采样点
-   * @param {number} data.sunElevationDeg
-   * @param {number} data.horizonDeg
-   * @param {number} data.observerElevationM
-   * @param {string} [data.accent]
+   * 在 0~400 km 任意整数公里处线性插值云量/降水。
+   * 原实现只能取最近采样点（7 个点），滑动时一卡一卡；这里补成逐公里连续。
    */
+  const pointAtKm = (km) => {
+    const pts = model?.points;
+    if (!Array.isArray(pts) || !pts.length) return null;
+    const d = Math.max(0, Math.min(MAX_DISTANCE_KM, Number(km)));
+    if (d <= pts[0].distanceKm) {
+      return { ...pts[0], distanceKm: d };
+    }
+    const last = pts[pts.length - 1];
+    if (d >= last.distanceKm) {
+      return { ...last, distanceKm: d };
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (d >= a.distanceKm && d <= b.distanceKm) {
+        const span = b.distanceKm - a.distanceKm;
+        const t = span > 0 ? (d - a.distanceKm) / span : 0;
+        const lerp = (key) => (a[key] ?? 0) + ((b[key] ?? 0) - (a[key] ?? 0)) * t;
+        return {
+          distanceKm: d,
+          cloudLow: lerp('cloudLow'),
+          cloudMid: lerp('cloudMid'),
+          cloudHigh: lerp('cloudHigh'),
+          precipitationMm: lerp('precipitationMm'),
+          degraded: !!(a.degraded || b.degraded),
+        };
+      }
+    }
+    return { ...last, distanceKm: d };
+  };
+
+  /** 光束在距离 d 处的海拔（km，相对海平面）。 */
+  function beamHeightAt(effElevDeg, d) {
+    return rayHeightKm(effElevDeg, d, 0);
+  }
+
   const draw = (data) => {
     model = data;
     if (!W || !H) resize();
@@ -151,7 +161,7 @@ export function createProfileCanvas({ canvas, tip }) {
       ctx.fillText(`${d}km`, xOf(d), H - PAD.bottom + 4);
     }
 
-    // ---- 地球弧面（从观测点海拔起算，含曲率下垂）
+    // ---- 地球弧面
     ctx.beginPath();
     ctx.moveTo(xOf(0), yOf(e0Km));
     for (let d = 0; d <= MAX_DISTANCE_KM; d += 10) {
@@ -184,18 +194,14 @@ export function createProfileCanvas({ canvas, tip }) {
         const d0 = i === 0 ? 0 : (pts[i - 1].distanceKm + p.distanceKm) / 2;
         const d1 = i === pts.length - 1
           ? MAX_DISTANCE_KM : (p.distanceKm + pts[i + 1].distanceKm) / 2;
-        const sag0 = sagKm(d0);
-        const sag1 = sagKm(d1);
         const x0 = xOf(Math.max(0, d0));
         const x1 = xOf(Math.min(MAX_DISTANCE_KM, d1));
-        // 云层本身在海平面坐标，不随地面下垂
         const yTop = yOf(top);
         const yBot = yOf(base);
         ctx.fillStyle = `${cfg.base} ${Math.min(0.85, 0.12 + cover * 0.75)})`;
         ctx.beginPath();
         ctx.roundRect(x0, yTop, Math.max(1, x1 - x0), yBot - yTop, 3);
         ctx.fill();
-        void sag0; void sag1;
       }
     }
 
@@ -203,7 +209,6 @@ export function createProfileCanvas({ canvas, tip }) {
     const elev = data.sunElevationDeg;
     const alpha = data.horizonDeg || 0;
     const effElev = elev - alpha;
-    // 光束切线：球面几何下是一条曲线（远处受光高度升高），沿 400 km 采样绘制
     const g = ctx.createLinearGradient(xOf(0), 0, xOf(MAX_DISTANCE_KM), 0);
     g.addColorStop(0, toRgba(accent, 0.4));
     g.addColorStop(1, toRgba(accent, 0.03));
@@ -226,7 +231,7 @@ export function createProfileCanvas({ canvas, tip }) {
     ctx.arc(xOf(0), yOf(e0Km), 3.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // ---- 状态标注（右上）：晴空 / 受光 / 挡光，晴空也画出完整弧面与光束
+    // ---- 状态标注
     let status = '晴空 · 无云可染';
     if (data.status) {
       status = data.status;
@@ -245,10 +250,9 @@ export function createProfileCanvas({ canvas, tip }) {
     ctx.fillText(`入射角 ${Number.isFinite(elev) ? elev.toFixed(1) : '—'}° · 光束 ${Number.isFinite(effElev) ? effElev.toFixed(1) : '—'}°`, PAD.left + 2, PAD.top - 8);
     ctx.restore();
 
-    // ---- 悬停高亮
-    if (hoverIndex >= 0 && hoverIndex < pts.length) {
-      const p = pts[hoverIndex];
-      const x = xOf(p.distanceKm);
+    // ---- 当前查点：精确到 1 km 的竖向标尺 + 光束上的圆点
+    if (hoverKm !== null) {
+      const x = xOf(hoverKm);
       ctx.strokeStyle = accent;
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
@@ -257,82 +261,177 @@ export function createProfileCanvas({ canvas, tip }) {
       ctx.lineTo(x, H - PAD.bottom);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      const p = pointAtKm(hoverKm);
+      if (p) {
+        const beam = beamHeightAt((data.sunElevationDeg || 0) - (data.horizonDeg || 0), hoverKm);
+        const py = yOf(beam);
+        if (py >= PAD.top && py <= H - PAD.bottom) {
+          ctx.beginPath();
+          ctx.arc(x, py, 3, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = cssVar('--surface', '#fff');
+          ctx.stroke();
+        }
+      }
     }
   };
 
-  /**
-   * 光束在距离 d 处的海拔（km，相对海平面）。
-   *
-   * 必须用 raymarch 的球面切线几何 rayHeightKm，不能用平面近似 d·sin(elev)：
-   * 日出/日落时 effElev ≈ -0.833° ≤ 0，平面近似恒为负被 max(0,…) 压成 0，
-   * 橙色切线贴死海平面，悬停透射率恒报 100%（审计 #3）。
-   */
-  function beamHeightAt(effElevDeg, d) {
-    // rayHeightKm(sunElevationDeg, distanceKm, horizonAlphaDeg)；
-    // 这里 effElevDeg 已经扣过地平线遮挡，所以 horizonAlphaDeg 传 0
-    return rayHeightKm(effElevDeg, d, 0);
-  }
-
-  /** 找最近的光路点。 */
-  const nearestIndex = (clientX) => {
-    if (!model?.points?.length) return -1;
-    const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
-    let best = -1;
-    let bestDist = Infinity;
-    for (let i = 0; i < model.points.length; i++) {
-      const dx = Math.abs(xOf(model.points[i].distanceKm) - x);
-      if (dx < bestDist) { bestDist = dx; best = i; }
-    }
-    return best;
-  };
-
-  const showTip = (idx) => {
-    if (!tip || !model?.points?.[idx]) return;
-    const p = model.points[idx];
+  const showTip = (km) => {
+    if (!tip || !model) return;
+    const p = pointAtKm(km);
+    if (!p) return;
     const beam = beamHeightAt((model.sunElevationDeg || 0) - (model.horizonDeg || 0), p.distanceKm);
-    void R_EARTH;
     const t = segmentTransmittance(p.cloudLow, p.cloudMid, p.cloudHigh, p.precipitationMm, beam);
-    const pct = (v) => `${Math.round(v * 100)}%`;
+    const pct = (v) => `${Math.round(Math.max(0, Math.min(1, v || 0)) * 100)}%`;
+    const attenuation = Math.max(0, 1 - t);
     tip.innerHTML = `
-      <strong>${p.distanceKm.toFixed(0)} km</strong><br>
+      <strong>${Math.round(p.distanceKm)} km</strong><br>
       低云 ${pct(p.cloudLow)} · 中云 ${pct(p.cloudMid)} · 高云 ${pct(p.cloudHigh)}<br>
-      降水 ${p.precipitationMm.toFixed(1)} mm/h<br>
-      光束海拔 ${beam.toFixed(1)} km · 透射 ${(t * 100).toFixed(0)}%
+      降水 ${(p.precipitationMm || 0).toFixed(1)} mm/h · 光束海拔 ${beam.toFixed(1)} km<br>
+      透射 ${(t * 100).toFixed(0)}% · 衰减 ${(attenuation * 100).toFixed(0)}%
     `;
     tip.hidden = false;
+    // 提示框放到手指/鼠标另一侧，避免遮住当前查点的波形
+    if (W > 0) {
+      const px = xOf(p.distanceKm);
+      if (px > W * 0.55) {
+        tip.style.left = '10px';
+        tip.style.right = 'auto';
+      } else {
+        tip.style.left = 'auto';
+        tip.style.right = '10px';
+      }
+    }
   };
 
-  const onMove = (e) => {
-    const idx = nearestIndex(e.clientX ?? e.touches?.[0]?.clientX ?? 0);
-    if (idx === hoverIndex) return;
-    hoverIndex = idx;
-    if (idx >= 0) showTip(idx);
-    else if (tip) tip.hidden = true;
-    draw(model);
+  /** 把 clientX 映射为 0~400 的整数公里。 */
+  const kmFromClientX = (clientX) => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width) return null;
+    const x = clientX - rect.left;
+    const usable = Math.max(1, rect.width - PAD.left - PAD.right);
+    const t = Math.max(0, Math.min(1, (x - PAD.left) / usable));
+    return Math.round(t * MAX_DISTANCE_KM);
   };
 
-  const onLeave = () => {
-    hoverIndex = -1;
-    if (tip) tip.hidden = true;
+  const setHoverKm = (km, { force = false } = {}) => {
+    if (km === null || km === undefined) {
+      if (hoverKm === null && !force) return;
+      hoverKm = null;
+      if (tip) tip.hidden = true;
+      if (model) draw(model);
+      return;
+    }
+    let target = km;
+    if (target === hoverKm && !force) return;
+    hoverKm = target;
+    showTip(target);
     if (model) draw(model);
   };
+
+  const handleClientX = (clientX) => {
+    const km = kmFromClientX(clientX);
+    if (km === null) return;
+    if (km === hoverKm) return;
+    hoverKm = km;
+    showTip(km);
+    if (model) draw(model);
+  };
+
+  // ---- Pointer Events（鼠标、触控、手写笔统一拖拽查点）
+  const onPointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (activePointer !== null && activePointer !== e.pointerId) return;
+    activePointer = e.pointerId;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    canvas.classList.add('is-scrubbing');
+    handleClientX(e.clientX);
+  };
+
+  const onPointerMove = (e) => {
+    if (activePointer !== null) {
+      if (e.pointerId !== activePointer) return;
+      handleClientX(e.clientX);
+      if (e.pointerType !== 'touch' && e.cancelable) e.preventDefault();
+      return;
+    }
+    if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
+      handleClientX(e.clientX);
+    }
+  };
+
+  const endPointer = (e, cancelled = false) => {
+    if (activePointer === null) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== activePointer) return;
+    const id = activePointer;
+    activePointer = null;
+    canvas.classList.remove('is-scrubbing');
+    try { canvas.releasePointerCapture(id); } catch { /* ignore */ }
+    if (cancelled) setHoverKm(null);
+  };
+
+  const onPointerUp = (e) => endPointer(e, false);
+  const onPointerCancel = (e) => endPointer(e, true);
+  const onPointerLeave = (e) => {
+    if (activePointer !== null) return;
+    if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
+      hoverKm = null;
+      if (tip) tip.hidden = true;
+      if (model) draw(model);
+    }
+  };
+
+  // ---- Touch Events 兜底（不支持 PointerEvent 或合成 touch 事件时也能滑）
+  const touchX = (e) => e.touches?.[0]?.clientX ?? e.changedTouches?.[0]?.clientX ?? null;
+  const onTouchStart = (e) => {
+    if (activePointer !== null) return; // 现代浏览器已由 PointerEvent 处理
+    const x = touchX(e);
+    if (x === null) return;
+    touchActive = true;
+    canvas.classList.add('is-scrubbing');
+    handleClientX(x);
+  };
+  const onTouchMove = (e) => {
+    if (activePointer !== null) return;
+    const x = touchX(e);
+    if (x === null) return;
+    touchActive = true;
+    if (e.cancelable) e.preventDefault();
+    handleClientX(x);
+  };
+  const onTouchEnd = (e) => {
+    if (activePointer !== null) return;
+    touchActive = false;
+    canvas.classList.remove('is-scrubbing');
+  };
+  void touchActive;
 
   const onResize = () => {
     resize();
     if (model) draw(model);
+    if (hoverKm !== null && tip && !tip.hidden) showTip(hoverKm);
   };
 
-  canvas.addEventListener('mousemove', onMove);
-  canvas.addEventListener('mouseleave', onLeave);
-  canvas.addEventListener('touchstart', onMove, { passive: true });
-  canvas.addEventListener('touchmove', onMove, { passive: true });
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerCancel);
+  canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+  canvas.addEventListener('touchcancel', onTouchEnd, { passive: true });
   window.addEventListener('resize', onResize);
 
-  /** 清空画布与提示；清掉模型，避免后续 resize 把旧地点的图重画回来。 */
   const clear = () => {
     model = null;
-    hoverIndex = -1;
+    hoverKm = null;
+    activePointer = null;
+    touchActive = false;
+    canvas.classList.remove('is-scrubbing');
     if (tip) tip.hidden = true;
     if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
   };
@@ -340,11 +439,19 @@ export function createProfileCanvas({ canvas, tip }) {
   return {
     draw,
     clear,
+    /** 测试/调试：当前查点与任意公里插值。 */
+    getState: () => ({ hoverKm, point: hoverKm === null ? null : pointAtKm(hoverKm) }),
+    pointAtKm,
     destroy() {
-      canvas.removeEventListener('mousemove', onMove);
-      canvas.removeEventListener('mouseleave', onLeave);
-      canvas.removeEventListener('touchstart', onMove);
-      canvas.removeEventListener('touchmove', onMove);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerCancel);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchEnd);
       window.removeEventListener('resize', onResize);
     },
   };

@@ -7,30 +7,32 @@
  * - 定位 → 点选 → 搜索 三条入口都汇到 `loadSite()`
  * - 用 AbortController + 递增 token 保证最后一次操作一定生效
  *
- * 不做默认城市：打开页面先尝试定位，拒绝或失败就优雅提示用户
- * 直接点击地图或搜索任意机位，绝不卡死在"正在定位"。
+ * 首屏定位失败（被拒 / 3 秒超时）不再停在空白「请选择位置」：
+ * 自动按「默认常驻城市 → 上次访问城市 → 广州」兜底，并温和提示；
+ * 定位等待期间先预加载兜底城市，1 秒内即可看到真实晚霞数据，
+ * 若随后定位成功再无缝切换到「我的位置」。
  */
 
-import { solarPosition } from './core/astro.js?v=202612162306';
-import { createMapController } from './map/controller.js?v=202612162306';
-import { createStarfield } from './map/starfield.js?v=202612162306';
-import { computeSlotsAsync } from './services/compute-client.js?v=202612162306';
-import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612162306';
-import { createSatelliteLayer } from './services/satellite.js?v=202612162306';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612162306';
-import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612162306';
-import { createTheme } from './state/theme.js?v=202612162306';
-import { createSettings } from './state/settings.js?v=202612162306';
-import { createFavorites } from './state/favorites.js?v=202612162306';
-import { createRenderer } from './ui/renderer.js?v=202612162306';
-import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612162306';
+import { solarPosition } from './core/astro.js?v=202612162359';
+import { createMapController } from './map/controller.js?v=202612162359';
+import { createStarfield } from './map/starfield.js?v=202612162359';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612162359';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612162359';
+import { createSatelliteLayer } from './services/satellite.js?v=202612162359';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612162359';
+import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612162359';
+import { createTheme } from './state/theme.js?v=202612162359';
+import { createSettings } from './state/settings.js?v=202612162359';
+import { createFavorites } from './state/favorites.js?v=202612162359';
+import { createRenderer } from './ui/renderer.js?v=202612162359';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612162359';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
 const LOCATE_TIMEOUT_MS = 3000;
 
-/** 空态唯一提示语：定位中、超时、被拒都用这一句，不附带任何预设城市按钮。 */
-const EMPTY_HINT = '点击地球任意位置，或在上方搜索地点查看朝晚霞';
+/** 定位失败时最后的默认城市。 */
+const DEFAULT_CITY = { name: '广州', lat: 23.1291, lon: 113.2644 };
 
 const $ = (id) => document.getElementById(id);
 
@@ -194,7 +196,7 @@ function main() {
   // 回调里引用尚未声明的变量会抛 ReferenceError，导致 satelliteReady 永远是 false，
   // 卫星图层永远挂不上（实测 gibs-satellite-layer 不在图层列表里）。
   let satelliteOn = false;
-  let satelliteReady = false;
+  let satelliteReady = Boolean(mapCtrl.map.isStyleLoaded && mapCtrl.map.isStyleLoaded());
 
   const satellite = createSatelliteLayer({
     maplibregl: mapCtrl.maplibregl,
@@ -238,7 +240,7 @@ function main() {
   }
 
   mapCtrl.map.on('moveend', () => {
-    if (satelliteOn) satellite.refreshFor(mapCtrl.centerLon(), mapCtrl.centerLat());
+    if (satellite.isEnabled()) satellite.refreshFor(mapCtrl.centerLon(), mapCtrl.centerLat());
   });
 
   // ---------------------------------------------------------------- 状态
@@ -390,6 +392,15 @@ function main() {
       favorites.updateScores(vm);
       ui.refreshFavorites();
 
+      // 记住最近一次成功查看的机位，供定位失败时兜底
+      if (name && name !== '分享机位' && name !== '我的位置') {
+        const prev = settings.get('lastCity');
+        if (!prev || prev.name !== name
+          || Math.abs(prev.lat - lat) > 1e-4 || Math.abs(prev.lon - lon) > 1e-4) {
+          settings.set('lastCity', { name, lat, lon });
+        }
+      }
+
       // AOD/AQI 到位后静默重算四个时段（首屏只等 1.2 秒，到不了就先用缺省值 0.15，
       // 真实值到了再刷新——否则 AQI 永远显示空、AOD 永远走 fallback）。
       if (bundle?.aodReady && bundle.aodPending) {
@@ -425,60 +436,110 @@ function main() {
       }
 
       if (vm.warnings?.length) ui.setStatus(vm.warnings[0]);
+      return true;
     } catch (err) {
-      if (my !== token) return;
-      if (err?.name === 'AbortError') return;
+      if (my !== token) return false;
+      if (err?.name === 'AbortError') return false;
       ui.renderEmpty('数据没取到', `可以重试，或换个点位再点一次（${err.message || err}）`);
       mapCtrl.clearRay();
+      return false;
     }
   }
 
   // ---------------------------------------------------------------- 定位
+  /** 定位失败兜底顺序：默认常驻城市 → 上次访问城市 → 广州。 */
+  function resolveFallbackCity() {
+    const home = settings.get('homeCity');
+    if (home) return { ...home, source: 'home', sourceLabel: '常驻城市' };
+    const last = settings.get('lastCity');
+    if (last) return { ...last, source: 'last', sourceLabel: '上次查看的城市' };
+    return { ...DEFAULT_CITY, source: 'default', sourceLabel: '默认城市' };
+  }
+
   /**
-   * 第 4 节：开局先显示整颗地球（相机约 25000 km），拿到定位后再
-   * 用 Google Earth 式的"先扬后抑"曲线飞到本地。
-   *
-   * 不要开局就飞——要等定位结果，否则用户看到的是无意义的飞行。
+   * 首屏定位：先预加载兜底城市让 1 秒内有真实数据，同时并行请求浏览器定位。
+   * 定位成功 → 无缝切到「我的位置」；被拒 / 3 秒超时 → 保留兜底城市并温和提示。
    */
   function locate() {
-    // 重新定位要中止正在进行的点测加载，避免旧请求晚到覆盖新结果
     token++;
     if (currentCtrl) { currentCtrl.abort(); currentCtrl = null; }
-    // 首屏：完整 3D 地球。
-    // 中心放在亚太（经度 125°E）——Himawari-9 覆盖区，开卫星云图时不会
-    // 落在欧洲非洲的无覆盖区。旧值 flyTo(0, 20) 是 (lat=0, lon=20)，
-    // 中心在非洲，enable() 直接判定无覆盖返回。
+    // 首屏：完整 3D 地球，中心放在亚太（Himawari-9 覆盖区）
     mapCtrl.flyTo(20, 125, 1.6, mapCtrl.panelInset(), { duration: 0 });
     syncStarfield();
 
-    if (!navigator.geolocation) {
-      ui.renderEmpty('请选择位置', EMPTY_HINT);
-      return;
-    }
-    ui.renderEmpty('正在定位…', EMPTY_HINT);
-    // 硬超时兜底：geolocation 的 timeout 在 iOS Safari 上不可靠，
-    // 自己再设一道 3 秒闸，超时立刻落到空态提示。
+    const fallback = resolveFallbackCity();
+    let fallbackStarted = false;
+    let fallbackPromise = null;
     let settled = false;
-    const hardTimer = setTimeout(() => {
+    let hardTimer = 0;
+    let previewHintTimer = 0;
+
+    const startFallback = () => {
+      if (fallbackStarted) return;
+      fallbackStarted = true;
+      // 先只更新面板与标点，不移动地球；确认定位失败后再把地球飞过去
+      fallbackPromise = loadSite({
+        lat: fallback.lat,
+        lon: fallback.lon,
+        name: fallback.name,
+        zoom: 10,
+        skipFly: true,
+        noPan: true,
+      });
+    };
+
+    const finishFallback = (reason) => {
       if (settled) return;
       settled = true;
-      ui.renderEmpty('请选择位置', EMPTY_HINT);
-    }, LOCATE_TIMEOUT_MS);
+      clearTimeout(hardTimer);
+      clearTimeout(previewHintTimer);
+      if (!fallbackStarted) startFallback();
+      const why = reason === 'denied' ? '定位被拒绝'
+        : reason === 'timeout' ? '定位超时'
+          : reason === 'unsupported' ? '设备不支持定位' : '暂时无法定位';
+      const label = fallback.sourceLabel;
+      ui.toast(`${why}，已为你展示${label}：${fallback.name}`);
+      // 定位失败确认后，把地球飞到兜底城市
+      mapCtrl.flyTo(fallback.lat, fallback.lon, 10, mapCtrl.panelInset(), { duration: 1.2 });
+      Promise.resolve(fallbackPromise).then((ok) => {
+        if (ok === false) return;
+        if (vm && vm.name === fallback.name) {
+          ui.setStatus(`${why}，已展示${label}：${fallback.name}`);
+        }
+      });
+    };
+
+    // 立即并行预加载兜底城市，保证首屏 1 秒内看到真实数据
+    startFallback();
+
+    if (!navigator.geolocation) {
+      finishFallback('unsupported');
+      return;
+    }
+
+    // 定位请求发出后稍等片刻再提示「先展示」，避免秒成功的定位也弹提示
+    previewHintTimer = setTimeout(() => {
+      if (settled) return;
+      ui.toast(`正在定位，先展示${fallback.sourceLabel}：${fallback.name}`);
+    }, 450);
+
+    // 硬超时兜底：geolocation 的 timeout 在 iOS Safari 上不可靠，自己再设一道 3 秒闸
+    hardTimer = setTimeout(() => finishFallback('timeout'), LOCATE_TIMEOUT_MS);
+
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         if (settled) return;
         settled = true;
         clearTimeout(hardTimer);
+        clearTimeout(previewHintTimer);
         const { latitude, longitude } = pos.coords;
         // 定位来自浏览器（IP/系统定位）。开 VPN 时会被定位到境外，
         // 与浏览器本地时区偏差超过 3 小时就提示，让用户知道可以点地图修正。
         const tzMismatch = (() => {
           try {
-            const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
             const now = new Date();
             const browserOffset = -now.getTimezoneOffset() / 60;
             const locOffset = Math.round(longitude / 15);
-            // 仅当浏览器时区不是 UTC（UTC 可能是未知）时比较
             const diff = Math.abs(browserOffset - locOffset);
             return diff > 3 && Math.abs(browserOffset) > 0.5;
           } catch { return false; }
@@ -486,25 +547,18 @@ function main() {
         if (tzMismatch) {
           ui.toast('定位结果与本地时区相差较大（可能受 VPN 影响），可点击地图或搜索地点修正');
         }
-        // 先扬后抑：curve 大 → 途中先拉高再俯冲（Google Earth 式 zoom-out-then-zoom-in）
         mapCtrl.flyTo(latitude, longitude, 10, mapCtrl.panelInset(), {
           duration: 3.2,
           curve: 1.75,
           zoomOutThenIn: true,
         });
-        // setPoint 不传 zoom：传了会立刻 panTo，把飞行曲线压平
-        // （实测第一次采样 zoom 已到 6.19，看不到先扬后抑）。
         loadSite({
           lat: latitude, lon: longitude, name: '我的位置', zoom: 10, skipFly: true,
           noPan: true,
         });
       },
-      () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(hardTimer);
-        // 超时与被拒共用同一句极简提示，不再附带预设城市按钮
-        ui.renderEmpty('请选择位置', EMPTY_HINT);
+      (err) => {
+        finishFallback(err?.code === 1 ? 'denied' : (err?.code === 3 ? 'timeout' : 'failed'));
       },
       { timeout: LOCATE_TIMEOUT_MS, maximumAge: 60000, enableHighAccuracy: false },
     );
@@ -560,6 +614,66 @@ function main() {
     onPrefetch: (lat, lon) => prefetchSite(lat, lon, async () => null),
   });
 
+  // ---------------------------------------------------------------- 快捷键
+  function isTypingTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    const active = document.activeElement;
+    const typing = isTypingTarget(active);
+
+    if (e.key === 'Escape') {
+      if (typing) active.blur();
+      if (list) list.hidden = true;
+      return;
+    }
+    if (typing) return;
+    if (ui.hasOpenOverlay?.()) return;
+
+    if (e.key === '/') {
+      e.preventDefault();
+      if (input) {
+        input.focus();
+        input.select?.();
+      }
+      return;
+    }
+    if (e.code === 'Space' || e.key === ' ') {
+      // 空格始终控制时光滑块播放/暂停；焦点正停在播放按钮上时走原生点击（结果相同）
+      if (active && active.id === 'timeline-play') return;
+      e.preventDefault();
+      ui.toggleTimelinePlay?.();
+      return;
+    }
+    if (e.key === 's' || e.key === 'S') {
+      e.preventDefault();
+      toggleSatellite();
+      return;
+    }
+    if (['1', '2', '3', '4'].includes(e.key)) {
+      if (!vm) return;
+      const target = vm.slots?.[Number(e.key) - 1];
+      if (target) {
+        e.preventDefault();
+        selectSlot(target.key);
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------- Service Worker
+  const registerServiceWorker = () => {
+    if (!('serviceWorker' in navigator)) return;
+    if (!/^https?:$/.test(location.protocol)) return;
+    if (!['localhost', '127.0.0.1'].includes(location.hostname) && location.protocol !== 'https:') return;
+    navigator.serviceWorker.register('./sw.js?v=202612162359').catch(() => {});
+  };
+  if (document.readyState === 'complete') registerServiceWorker();
+  else window.addEventListener('load', registerServiceWorker, { once: true });
+
   // ---------------------------------------------------------------- 启动
   // 应用持久化设置：底图风格 / 画质档位
   mapCtrl.setBaseStyle(settings.get('baseStyle'));
@@ -584,6 +698,20 @@ function main() {
     const p = solarPosition(new Date(), vm.latitude, vm.longitude);
     return p ? { elevation: p.elevation, azimuth: p.azimuth } : null;
   });
+  /** 刷新页面 / 打开直链时，用已记住的常驻、上次城市或收藏还原地名，别把自家机位叫成「分享机位」。 */
+  function knownPlaceName(lat, lon) {
+    const candidates = [
+      settings.get('homeCity'),
+      settings.get('lastCity'),
+      ...(favorites.getAll?.() || []),
+    ];
+    for (const c of candidates) {
+      if (!c || !Number.isFinite(c.lat) || !Number.isFinite(c.lon)) continue;
+      if (Math.abs(c.lat - lat) <= 0.01 && Math.abs(c.lon - lon) <= 0.01 && c.name) return c.name;
+    }
+    return '分享机位';
+  }
+
   // 直达参数：?lat=&lon=&slot= 优先，其次默认常驻城市，最后才走定位
   const bootParams = new URLSearchParams(window.location.search);
   const bootLat = Number(bootParams.get('lat'));
@@ -594,7 +722,7 @@ function main() {
     && Math.abs(bootLat) <= 90 && Math.abs(bootLon) <= 180) {
     mapCtrl.flyTo(bootLat, bootLon, 10, 0, { duration: 0 });
     syncStarfield();
-    loadSite({ lat: bootLat, lon: bootLon, name: '分享机位', zoom: 10, skipFly: true });
+    loadSite({ lat: bootLat, lon: bootLon, name: knownPlaceName(bootLat, bootLon), zoom: 10, skipFly: true });
   } else if (home) {
     mapCtrl.flyTo(home.lat, home.lon, 10, 0, { duration: 0 });
     syncStarfield();
@@ -622,6 +750,8 @@ function main() {
     mapCtrl,
     starfield,
     models: MODELS,
+    satellite,
+    locate,
     settings,
     favorites,
     ui,
