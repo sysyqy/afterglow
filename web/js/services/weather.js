@@ -11,7 +11,7 @@
  * 内存与 localStorage 各存一份，刷新页面也能直接命中。
  */
 
-import { raymarch } from '../core/raymarch.js?v=202612160301';
+import { raymarch } from '../core/raymarch.js?v=202612160345';
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
@@ -47,6 +47,8 @@ const RAY_VARS = ['cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'pre
 
 const AOD_FALLBACK = 0.15;
 const CACHE_TTL_MS = 20 * 60 * 1000;
+/** SWR 最长可用旧缓存：超过 24 小时视为过期，重新等待网络。 */
+const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const TIMEOUT_MS = 10000;
 /** 首屏最多等 AOD 这么久；超时先出结果，AOD 到了再静默更新。 */
 const AOD_FIRST_PAINT_MS = 1200;
@@ -56,6 +58,9 @@ const LS_KEY = 'afterglow.site-cache.v2';
 const LS_MAX_ENTRIES = 5;
 
 const cache = new Map();
+/** 每个地点的请求序列号与当前内部控制器：新请求作废旧请求。 */
+const requestSeq = new Map();
+const activeCtrl = new Map();
 
 /** 球面大圆反算：从起点沿方位角走 d 公里的终点。 */
 export function destinationPoint(lat, lon, azimuthDeg, distanceKm) {
@@ -262,12 +267,18 @@ function cacheKey(lat, lon, now) {
   return `${lat.toFixed(3)},${lon.toFixed(3)}|${Math.floor(now.getTime() / 3600e3)}`;
 }
 
+/** 与 cacheKey 同维度、但不含小时的稳定键：用于取 SWR 旧值（上一小时也算命中）。 */
+function siteCacheKey(lat, lon) {
+  return `${lat.toFixed(3)},${lon.toFixed(3)}`;
+}
+
 function readLocal(key) {
   try {
     const all = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
     const hit = all[key];
     if (!hit) return null;
-    if (Date.now() - hit.at > CACHE_TTL_MS) {
+    const age = Date.now() - hit.at;
+    if (age > CACHE_MAX_AGE_MS) {
       delete all[key];
       localStorage.setItem(LS_KEY, JSON.stringify(all));
       return null;
@@ -305,13 +316,41 @@ function writeLocal(key, bundle) {
 /** 清空内存与本地缓存。 */
 export function clearCache() {
   cache.clear();
+  for (const c of activeCtrl.values()) { try { c.abort(); } catch { /* 忽略 */ } }
+  activeCtrl.clear();
+  requestSeq.clear();
   try { localStorage.removeItem(LS_KEY); } catch { /* 忽略 */ }
 }
 
-// ------------------------------------------------------------------ 拉取
+/** 从内存 / localStorage 找该地点最近的已完整缓存（含上一小时的旧值，供 SWR 秒出）。 */
+function findSiteCache(latitude, longitude, now) {
+  const prefix = `${siteCacheKey(latitude, longitude)}|`;
+  const curHour = Math.floor(now.getTime() / 3600e3);
+  let best = null;
+  for (const [k, v] of cache) {
+    if (!k.startsWith(prefix)) continue;
+    if (v.bundle?.aodPending) continue;
+    if (!best || v.at > best.at) best = { key: k, at: v.at, bundle: v.bundle };
+  }
+  // localStorage：只查当前小时与上一小时（刷新页面后仍能秒出旧缓存）
+  for (const h of [curHour, curHour - 1]) {
+    const k = `${siteCacheKey(latitude, longitude)}|${h}`;
+    const local = readLocal(k);
+    if (!local || local.aodPending) continue;
+    let at = 0;
+    try {
+      const all = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+      at = all[k]?.at || 0;
+    } catch { /* 忽略 */ }
+    if (!best || at > best.at) best = { key: k, at, bundle: local };
+  }
+  return best;
+}
 
 /**
- * 拉取一个地点的完整数据包。
+ * 拉取一个地点的完整数据包（SWR：新鲜命中直接返回；旧缓存秒出 + 后台静默刷新）。
+ *
+ * 同一地点的旧请求会被 AbortController 中止，且序列号保证晚到的旧响应写不进缓存。
  *
  * @param {Object} opts
  * @param {number} opts.latitude
@@ -324,88 +363,128 @@ export function clearCache() {
  */
 export async function fetchSiteBundle({ latitude, longitude, azimuths, now, signal, force = false }) {
   const key = cacheKey(latitude, longitude, now);
+  const siteKey = siteCacheKey(latitude, longitude);
+
+  // ---- 请求防竞态：同一地点只留最新请求
+  const seq = (requestSeq.get(siteKey) || 0) + 1;
+  requestSeq.set(siteKey, seq);
+  const prevCtrl = activeCtrl.get(siteKey);
+  if (prevCtrl) { try { prevCtrl.abort(); } catch { /* 忽略 */ } }
+  const ctrl = new AbortController();
+  activeCtrl.set(siteKey, ctrl);
+  const onAbort = () => ctrl.abort(signal.reason);
+  if (signal) {
+    if (signal.aborted) ctrl.abort(signal.reason);
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const cleanup = () => {
+    if (signal) signal.removeEventListener('abort', onAbort);
+    if (activeCtrl.get(siteKey) === ctrl) activeCtrl.delete(siteKey);
+  };
+
+  let staleHit = null;
   if (!force) {
     const hit = cache.get(key);
     // aodPending 的缓存不直接用：它锁死了 AOD=fallback 状态 20 分钟，
     // 后续每次命中都不会重试补拉。改成重新请求一次（AOD 到位后写回的缓存才是完整的）。
-    if (hit && Date.now() - hit.at < CACHE_TTL_MS && !hit.bundle?.aodPending) {
-      return { ...hit.bundle, fromCache: true };
+    if (hit && !hit.bundle?.aodPending) {
+      const age = Date.now() - hit.at;
+      if (age < CACHE_TTL_MS) {
+        cleanup();
+        return { ...hit.bundle, fromCache: true };
+      }
+      if (age < CACHE_MAX_AGE_MS) staleHit = { ...hit.bundle };
     }
     if (hit?.bundle?.aodPending) cache.delete(key);
-    const local = readLocal(key);
-    if (local) {
-      if (!local.aodPending) {
-        cache.set(key, { at: Date.now(), bundle: local });
-        return { ...local, fromCache: true, aodReady: Promise.resolve(true) };
+    if (!staleHit) {
+      const found = findSiteCache(latitude, longitude, now);
+      if (found && Date.now() - found.at < CACHE_MAX_AGE_MS) staleHit = { ...found.bundle };
+    }
+  }
+
+  const network = async () => {
+    const azList = [...new Set(azimuths.filter(Number.isFinite))];
+    const rayCoords = [];
+    for (const az of azList) {
+      for (const d of RAY_DISTANCES_KM.slice(1)) {
+        rayCoords.push(destinationPoint(latitude, longitude, az, d));
       }
-      // 只淘汰这一个地点的 pending 缓存，不能清空其它地点的缓存
-      removeLocal(key);
     }
-  }
-
-  const azList = [...new Set(azimuths.filter(Number.isFinite))];
-  const rayCoords = [];
-  for (const az of azList) {
-    for (const d of RAY_DISTANCES_KM.slice(1)) {
-      rayCoords.push(destinationPoint(latitude, longitude, az, d));
+    const terrainCoords = [[latitude, longitude]];
+    for (const az of azList) {
+      for (const d of TERRAIN_DISTANCES_KM) {
+        terrainCoords.push(destinationPoint(latitude, longitude, az, d));
+      }
     }
-  }
-  const terrainCoords = [[latitude, longitude]];
-  for (const az of azList) {
-    for (const d of TERRAIN_DISTANCES_KM) {
-      terrainCoords.push(destinationPoint(latitude, longitude, az, d));
+
+    const siteP = fetchJson(siteUrl(latitude, longitude), { signal: ctrl.signal });
+    const rayP = rayCoords.length
+      ? fetchJson(rayUrl(rayCoords), { signal: ctrl.signal })
+      : Promise.resolve([]);
+    const terrainP = fetchJson(multiCoordUrl(ELEVATION_URL, terrainCoords, {}), { signal: ctrl.signal })
+      .catch(() => null);
+    const aodP = fetchJson(aodUrl(latitude, longitude), { timeoutMs: AOD_MAX_WAIT_MS, signal: ctrl.signal })
+      .catch(() => null);
+
+    const [site, ray, terrain, aq] = await Promise.all([
+      siteP, rayP, terrainP,
+      Promise.race([aodP, new Promise((r) => setTimeout(() => r(null), AOD_FIRST_PAINT_MS))]),
+    ]);
+
+    if (typeof site?.utc_offset_seconds !== 'number' || !Array.isArray(site?.hourly?.time)) {
+      throw new Error('气象接口没有返回逐小时数据');
     }
-  }
 
-  const siteP = fetchJson(siteUrl(latitude, longitude), { signal });
-  const rayP = rayCoords.length
-    ? fetchJson(rayUrl(rayCoords), { signal })
-    : Promise.resolve([]);
-  const terrainP = fetchJson(multiCoordUrl(ELEVATION_URL, terrainCoords, {}), { signal })
-    .catch(() => null);
-  const aodP = fetchJson(aodUrl(latitude, longitude), { timeoutMs: AOD_MAX_WAIT_MS, signal })
-    .catch(() => null);
+    const bundle = {
+      latitude, longitude,
+      utcOffsetHours: site.utc_offset_seconds / 3600,
+      azimuths: azList,
+      site,
+      rays: Array.isArray(ray) ? ray : [],
+      terrain,
+      terrainCoords,
+      aq,
+      aodPending: !aq,
+      fromCache: false,
+      fetchedAt: Date.now(),
+    };
+    /** 真实 AOD 到位后兑现；首屏等不及时先按缺省值出结果，再静默替换并写回缓存。 */
+    bundle.aodReady = aq
+      ? Promise.resolve(true)
+      : aodP.then((v) => {
+        bundle.aq = v;
+        bundle.aodPending = false;
+        const hit = cache.get(key);
+        if (hit && requestSeq.get(siteKey) === seq) {
+          hit.bundle.aq = v;
+          hit.bundle.aodPending = false;
+          writeLocal(key, hit.bundle);
+        }
+        return !!v;
+      });
 
-  const [site, ray, terrain, aq] = await Promise.all([
-    siteP, rayP, terrainP,
-    Promise.race([aodP, new Promise((r) => setTimeout(() => r(null), AOD_FIRST_PAINT_MS))]),
-  ]);
-
-  if (typeof site?.utc_offset_seconds !== 'number' || !Array.isArray(site?.hourly?.time)) {
-    throw new Error('气象接口没有返回逐小时数据');
-  }
-
-  const bundle = {
-    latitude, longitude,
-    utcOffsetHours: site.utc_offset_seconds / 3600,
-    azimuths: azList,
-    site,
-    rays: Array.isArray(ray) ? ray : [],
-    terrain,
-    terrainCoords,
-    aq,
-    aodPending: !aq,
-    fromCache: false,
-    fetchedAt: Date.now(),
+    // 旧请求晚到：绝不覆盖新数据
+    if (requestSeq.get(siteKey) === seq) {
+      cache.set(key, { at: Date.now(), bundle });
+      if (!bundle.aodPending) writeLocal(key, bundle);
+    }
+    return bundle;
   };
-  /** 真实 AOD 到位后兑现；首屏等不及时先按缺省值出结果，再静默替换并写回缓存。 */
-  bundle.aodReady = aq
-    ? Promise.resolve(true)
-    : aodP.then((v) => {
-      bundle.aq = v;
-      bundle.aodPending = false;
-      const hit = cache.get(key);
-      if (hit) {
-        hit.bundle.aq = v;
-        hit.bundle.aodPending = false;
-        writeLocal(key, hit.bundle);
-      }
-      return !!v;
-    });
 
-  cache.set(key, { at: Date.now(), bundle });
-  if (!bundle.aodPending) writeLocal(key, bundle);
-  return bundle;
+  if (staleHit) {
+    // 秒出旧缓存；后台静默刷新（完成后再写入缓存供下次使用）
+    network().catch(() => {}).finally(() => {
+      if (activeCtrl.get(siteKey) === ctrl) activeCtrl.delete(siteKey);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    });
+    return { ...staleHit, fromCache: true, aodReady: Promise.resolve(true) };
+  }
+
+  try {
+    return await network();
+  } finally {
+    cleanup();
+  }
 }
 
 /**

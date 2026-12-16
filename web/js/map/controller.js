@@ -3,15 +3,19 @@
  *
  * - 底图是 Esri World Imagery 真实卫星影像，浅色与深色模式共用同一颗星球
  * - 地名与国界来自 OpenFreeMap 矢量瓦片：文字随缩放实时重绘，任意倍率都锐利，
- *   中文名优先（`name:zh`，缺省回退到 `name`）
- * - 昼夜明暗根据太阳直射点实时生成，是一层按经纬度逐像素计算的栅格瓦片，
- *   过渡带连续，不画多边形，也没有跨日界线的折线
- * - 机位标点是 GeoJSON circle 图层，始终贴在地球坐标上
+ *   中文名优先（`name:zh`，缺省回退到内置对照表 `name`）
+ * - 昼夜明暗根据太阳直射点实时生成，是一层 64×64 低分辨率栅格瓦片（Worker 预渲染，
+ *   GPU 线性插值），过渡带连续，不画多边形，也没有跨日界线的折线
+ * - 机位标点是 GeoJSON circle 图层，压在地名标注下面，不遮字
  *
  * 坐标顺序：MapLibre 一律 `[lon, lat]`。对外接口传 `(lat, lon)`，在入口处转换。
  */
 
 import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.mjs';
+import { compass16, compassZh } from '../core/compass.js?v=202612160345';
+import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612160345';
+
+export { compass16, compassZh };
 
 const IMAGERY_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const VECTOR_TILES = 'https://tiles.openfreemap.org/planet';
@@ -24,11 +28,12 @@ const ATTRIBUTION = 'Imagery &copy; Esri, Maxar, Earthstar Geographics &mdash; '
 const LAYER = {
   imagery: 'satellite-imagery',
   night: 'night-shading',
+  pin: 'site-pin',
+  pinLabel: 'site-label',
   boundaryCountry: 'boundary-country',
   boundaryProvince: 'boundary-province',
   ray: 'sun-ray',
   rayLabel: 'sun-ray-label',
-  pin: 'site-pin',
 };
 
 const SRC = {
@@ -38,6 +43,7 @@ const SRC = {
   ray: 'ray-src',
   rayLabel: 'ray-label-src',
   pin: 'pin-src',
+  pinLabel: 'pin-label-src',
 };
 
 /** 昼夜明暗瓦片的最大级别：更近的缩放直接拉伸，无需重算。 */
@@ -52,21 +58,10 @@ export const RAY_MIN_ZOOM = 9;
 /** 地球半径（km）。 */
 const R_EARTH = 6371.0;
 
-/** 方位角 → 16 方位罗盘名。 */
-export function compass16(deg) {
-  const names = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
-    'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
-  const idx = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
-  return names[idx];
-}
+/** 俯仰角上限（度）：限制倾斜幅度，避免视角过斜造成晕眩。 */
+const MAX_PITCH = 52;
 
-/** 方位角 → 中文方位。 */
-export function compassZh(deg) {
-  const names = ['正北', '北偏东', '东北', '东偏北', '正东', '东偏南', '东南', '南偏东',
-    '正南', '南偏西', '西南', '西偏南', '正西', '西偏北', '西北', '北偏西'];
-  const idx = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
-  return names[idx];
-}
+/** 方位角 → 16 方位罗盘名、中文方位来自 core/compass.js。 */
 
 /** 球面大圆反算：从起点沿方位角走 d 公里的终点。 */
 export function destinationPoint(lat, lon, azimuthDeg, distanceKm) {
@@ -116,42 +111,58 @@ export function subsolarPoint(date) {
   return { declinationDeg: declination / rad, lonDeg: lon };
 }
 
-/**
- * 生成一张昼夜明暗瓦片。
- *
- * 每个像素的不透明度由当地太阳高度角决定：太阳高于 +3° 时全透明，
- * 降到 -6° 时达到最深，中间线性过渡，没有锯齿边缘。
- */
-function renderNightTile(z, x, y, subsolar, size = 256) {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const n = 2 ** z;
-  const sinDecl = Math.sin(subsolar.declinationDeg * Math.PI / 180);
-  const cosDecl = Math.cos(subsolar.declinationDeg * Math.PI / 180);
-  const maxAlpha = 150;
-  for (let py = 0; py < size; py++) {
-    const mercY = (y + py / size) / n;
-    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * mercY))) * 180 / Math.PI;
-    const latR = lat * Math.PI / 180;
-    const sinLat = Math.sin(latR);
-    const cosLat = Math.cos(latR);
-    for (let px = 0; px < size; px++) {
-      const lon = ((x + px / size) / n) * 2 * Math.PI - Math.PI;
-      const sinH = sinLat * sinDecl + cosLat * cosDecl * Math.cos(lon - subsolar.lonRad);
-      const elev = Math.asin(Math.max(-1, Math.min(1, sinH))) * 180 / Math.PI;
-      const k = Math.max(0, Math.min(1, (3 - elev) / 9));
-      const i = (py * size + px) * 4;
-      img.data[i] = 2;
-      img.data[i + 1] = 6;
-      img.data[i + 2] = 18;
-      img.data[i + 3] = Math.round(k * maxAlpha);
-    }
+/** 内置中文对照表：OpenFreeMap 缺 name:zh 的常见地名补译。 */
+const ZH_FALLBACK = {
+  Roraima: '罗赖马',
+  'Roraima / Roraima': '罗赖马',
+  'British Columbia': '不列颠哥伦比亚',
+  'New South Wales': '新南威尔士',
+  'Queensland': '昆士兰',
+  'Western Australia': '西澳大利亚',
+  'South Australia': '南澳大利亚',
+  'Northern Territory': '北领地',
+  'Tasmania': '塔斯马尼亚',
+  'Victoria': '维多利亚',
+  'New Zealand': '新西兰',
+  'Papua New Guinea': '巴布亚新几内亚',
+  'Falkland Islands': '福克兰群岛',
+  'French Guiana': '法属圭亚那',
+  'Sri Lanka': '斯里兰卡',
+  'United Arab Emirates': '阿联酋',
+  'Saudi Arabia': '沙特阿拉伯',
+  'South Africa': '南非',
+  'North Korea': '朝鲜',
+  'South Korea': '韩国',
+  'Czechia': '捷克',
+  'Czech Republic': '捷克',
+  'Myanmar': '缅甸',
+  'Ivory Coast': "科特迪瓦",
+  'Côte d’Ivoire': '科特迪瓦',
+  'Cote d’Ivoire': '科特迪瓦',
+  'DR Congo': '刚果（金）',
+  'Democratic Republic of the Congo': '刚果（金）',
+  'Republic of the Congo': '刚果（布）',
+  'Bosnia and Herzegovina': '波斯尼亚和黑塞哥维那',
+  'Trinidad and Tobago': '特立尼达和多巴哥',
+  'United States': '美国',
+  'United States of America': '美国',
+  'United Kingdom': '英国',
+  'Russia': '俄罗斯',
+  'Taiwan': '台湾省',
+  'Taiwan, Province of China': '台湾省',
+};
+
+/** 单条地名候选：name:zh → name:zh-Hans → 内置对照表 → name。 */
+function zhFallbackFor(nameEn) {
+  if (!nameEn) return '';
+  const key = String(nameEn).trim();
+  if (ZH_FALLBACK[key]) return ZH_FALLBACK[key];
+  // 常见拉丁附标写法差异：Côte d'Ivoire 的撇号
+  const norm = key.replace(/['’]/g, "'");
+  for (const [k, v] of Object.entries(ZH_FALLBACK)) {
+    if (k.replace(/['’]/g, "'") === norm) return v;
   }
-  ctx.putImageData(img, 0, 0);
-  return canvas;
+  return '';
 }
 
 /**
@@ -181,8 +192,10 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     if (!Number.isFinite(z) || !Number.isFinite(x) || !Number.isFinite(y)) {
       throw new Error(`Invalid night tile URL: ${params.url}`);
     }
-    const tile = renderNightTile(z, x, y, subsolar);
-    return { data: await createImageBitmap(tile) };
+    // 64×64 像素由 Worker 预渲染，MapLibre 用纹理线性插值放大到瓦片尺寸，
+    // 主线程不做逐像素三角函数循环。
+    const bitmap = await renderNightTile(subsolar, z, x, y);
+    return { data: bitmap };
   });
 
   const style = {
@@ -203,10 +216,45 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       [SRC.ray]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       [SRC.rayLabel]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       [SRC.pin]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      [SRC.pinLabel]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     layers: [
-      { id: LAYER.imagery, type: 'raster', source: SRC.imagery, paint: { 'raster-fade-duration': 0 } },
-      { id: LAYER.night, type: 'raster', source: SRC.night, paint: { 'raster-fade-duration': 0 } },
+      {
+        id: LAYER.imagery,
+        type: 'raster',
+        source: SRC.imagery,
+        paint: {
+          'raster-fade-duration': 0,
+          'raster-resampling': 'linear',
+          // 降低饱和度、收一点对比度：缓解 Esri 不同批次影像之间的色块割裂
+          'raster-saturation': -0.14,
+          'raster-contrast': 0.04,
+          'raster-brightness-min': 0.02,
+          'raster-brightness-max': 0.94,
+        },
+      },
+      {
+        id: LAYER.night,
+        type: 'raster',
+        source: SRC.night,
+        paint: {
+          'raster-fade-duration': 0,
+          // 64×64 低分辨率瓦片由 GPU 线性滤波平滑插值成连续晨昏线
+          'raster-resampling': 'linear',
+        },
+      },
+      // 机位圆点压在国界与地名标注下面：选中圆点不再遮挡地名文字
+      {
+        id: LAYER.pin,
+        type: 'circle',
+        source: SRC.pin,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 7, 12, 7],
+          'circle-color': '#FF8A3D',
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': 2.5,
+        },
+      },
       ...boundaryLayers(),
       ...placeLabelLayers(),
       {
@@ -241,14 +289,22 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         },
       },
       {
-        id: LAYER.pin,
-        type: 'circle',
-        source: SRC.pin,
+        id: LAYER.pinLabel,
+        type: 'symbol',
+        source: SRC.pinLabel,
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-size': 12,
+          'text-font': ['Noto Sans Bold'],
+          'text-offset': [0, -1.7],
+          'text-anchor': 'bottom',
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 7, 12, 7],
-          'circle-color': '#FF8A3D',
-          'circle-stroke-color': '#FFFFFF',
-          'circle-stroke-width': 2.5,
+          'text-color': '#FFFFFF',
+          'text-halo-color': 'rgba(10,12,20,0.85)',
+          'text-halo-width': 1.6,
         },
       },
     ],
@@ -261,12 +317,21 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     zoom: 1.6,
     minZoom: 0.5,
     maxZoom: 18,
+    // 锁定俯仰/旋转：限制最大俯仰角、关闭拖拽旋转与触摸倾斜，北向稳定不晕
+    maxPitch: MAX_PITCH,
+    minPitch: 0,
+    pitch: 0,
+    bearing: 0,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    bearingSnap: 12,
     // 关闭 MapLibre 默认的 attribution 控件：它固定挂在 bottom-right，
     // 会与缩放控件叠在一起；下面手动挂到 bottom-left。
     attributionControl: false,
   });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
-  map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
   // 移动端版权条默认收起成小 i 图标：展开成整行会压住缩放控件与地图。
   // （MapLibre 自带的 compact 判断依赖容器初始宽度，这里手动兜一次。）
@@ -290,15 +355,32 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     } catch (err) {
       console.warn('[map] 球面投影不可用：', err.message || err);
     }
-    map.setSky({
+    // 大气层：MapLibre 6.22 用 setSky 设大气光晕（sky/horizon/fog 颜色与融合系数），
+    // 低倍率下给底图盖一层薄大气雾，缓解 Esri 影像拼接处的突兀色差。
+    const skySpec = {
       'sky-color': '#040914',
-      'horizon-color': '#6FA6E8',
-      'fog-color': '#6FA6E8',
+      'horizon-color': '#8FB6DD',
+      'fog-color': '#7FA6CE',
       'sky-horizon-blend': 0.7,
-      'horizon-fog-blend': 0.6,
-      'fog-ground-blend': 0.5,
-      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.6, 8, 0],
-    });
+      'horizon-fog-blend': 0.7,
+      'fog-ground-blend': 0.35,
+      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.55, 8, 0],
+    };
+    let applied = false;
+    try {
+      map.setSky(skySpec);
+      applied = true;
+    } catch (err) {
+      console.warn('[map] setSky 不可用：', err.message || err);
+    }
+    // 底图卫星影像：降饱和压对比 + 少量大气融合，缓解 Esri 不同批次影像拼接色差
+    try {
+      map.setPaintProperty(LAYER.imagery, 'raster-saturation', -0.14);
+      map.setPaintProperty(LAYER.imagery, 'raster-contrast', 0.04);
+      map.setPaintProperty(LAYER.imagery, 'raster-brightness-min', 0.02);
+      map.setPaintProperty(LAYER.imagery, 'raster-brightness-max', 0.94);
+    } catch { /* 忽略 */ }
+    return applied;
   };
   map.on('style.load', applyProjectionAndSky);
 
@@ -368,6 +450,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     map,
     maplibregl,
     RAY_MIN_ZOOM,
+    NIGHT_TILE_SIZE,
 
     /** 外观模式只影响界面，不改变地球底图。 */
     setSurface() {},
@@ -377,13 +460,19 @@ export function createMapController({ containerId, onPick, onUserInput }) {
      * @param {number} lat
      * @param {number} lon
      * @param {number} [zoom] 给出时飞到该缩放级别
+     * @param {string} [label] 地名（显示在圆点上方，不遮地名）
      */
-    setPoint(lat, lon, zoom) {
+    setPoint(lat, lon, zoom, label) {
       setData(SRC.pin, [{
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [lon, lat] },
         properties: {},
       }]);
+      setData(SRC.pinLabel, label ? [{
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [lon, lat] },
+        properties: { label: String(label) },
+      }] : []);
       if (typeof zoom === 'number') this.flyTo(lat, lon, zoom);
     },
 
@@ -446,17 +535,20 @@ export function createMapController({ containerId, onPick, onUserInput }) {
           zoomSeqTimer = 0;
           map.flyTo({
             center: [lon, lat], zoom, padding, duration: durationMs - half, curve: 1.6, essential: true,
+            pitch: 0, bearing: 0,
           });
         }, half);
         map.easeTo({
           center: [lon, lat], zoom: peakZoom, padding, duration: half,
           easing: (t) => t * (2 - t), essential: true,
+          pitch: 0, bearing: 0,
         });
         return;
       }
 
       map.flyTo({
         center: [lon, lat], zoom, padding, duration: durationMs, curve: opts.curve ?? 1.42, essential: true,
+        pitch: 0, bearing: 0,
       });
     },
 
@@ -485,6 +577,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     destroy() {
       clearInterval(nightTimer);
       cancelZoomSequence();
+      window.removeEventListener('resize', collapseAttribOnMobile);
       map.remove();
       maplibregl.removeProtocol(nightProtocol);
     },
@@ -521,17 +614,31 @@ function boundaryLayers() {
   ];
 }
 
-/** 地名标注：中文优先，按居民点级别分级显示。 */
+/** 地名标注：中文优先，缺省走内置对照表，台湾地区统一「台湾省」。 */
 function placeLabelLayers() {
   // name:zh 里是「俄罗斯 / 俄羅斯」这种简体/繁体双名，直接显示会重复。
   // MapLibre 的 text-field 表达式需要 formatted 类型，split 结果不能直接嵌套，
-  // 改用 index-of 找到 ' / ' 的位置再 slice 截断。
+  // 改用 index-of 找到分隔符位置再取第一段。
   // name:zh 的分隔符不统一：实测有「俄罗斯 / 俄羅斯」（/ 带空格）、
   // 「白俄罗斯/白俄羅斯」（/ 无空格）、「菲律宾;菲律賓」（分号）、
   // 「澳大利亚·澳洲」（中点）。逐个切分，只取第一段简体名。
-  const zhRaw = ['coalesce', ['get', 'name:zh'], ['get', 'name']];
+  const zhRaw = ['coalesce', ['get', 'name:zh'], ['get', 'name:zh-Hans'], ['get', 'name']];
   const firstOf = (sep) => ['at', 0, ['split', ['var', 'zh'], sep]];
+  // 英文原名 → 补译对照（match 表达式，MapLibre 原生支持）
+  const pairs = [];
+  for (const [en, zh] of Object.entries(ZH_FALLBACK)) pairs.push(en, zh);
+  const translated = ['match', ['get', 'name'], ...pairs, ''];
+  // 台湾地区：不论国家/省/州要素，统一标「台湾省」
+  const isTaiwan = ['any',
+    ['==', ['get', 'name'], 'Taiwan'],
+    ['==', ['get', 'name:en'], 'Taiwan'],
+    ['==', ['get', 'name'], 'Taiwan, Province of China'],
+    ['==', ['get', 'name:zh'], '台湾'],
+    ['==', ['get', 'name:zh'], '臺灣'],
+    ['==', ['get', 'name:zh'], '台灣'],
+  ];
   const pick = ['case',
+    isTaiwan, '台湾省',
     ['has', 'name:zh'],
     ['case',
       ['!=', ['index-of', '/', ['var', 'zh']], -1], firstOf('/'),
@@ -539,6 +646,7 @@ function placeLabelLayers() {
       ['!=', ['index-of', '·', ['var', 'zh']], -1], firstOf('·'),
       ['var', 'zh'],
     ],
+    ['!=', translated, ''], translated,
     ['var', 'zh'],
   ];
   const textField = ['format', ['let', 'zh', zhRaw, pick], {}];

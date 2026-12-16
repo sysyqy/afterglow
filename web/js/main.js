@@ -11,16 +11,17 @@
  * 直接点击地图或搜索任意机位，绝不卡死在"正在定位"。
  */
 
-import { solarPosition } from './core/astro.js?v=202612160301';
-import { createMapController } from './map/controller.js?v=202612160301';
-import { createStarfield } from './map/starfield.js?v=202612160301';
-import { bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612160301';
-import { createSatelliteLayer } from './services/satellite.js?v=202612160301';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612160301';
-import { MODELS } from './services/weather.js?v=202612160301';
-import { createTheme } from './state/theme.js?v=202612160301';
-import { createRenderer } from './ui/renderer.js?v=202612160301';
-import { buildViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612160301';
+import { solarPosition } from './core/astro.js?v=202612160345';
+import { createMapController } from './map/controller.js?v=202612160345';
+import { createStarfield } from './map/starfield.js?v=202612160345';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612160345';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612160345';
+import { createSatelliteLayer } from './services/satellite.js?v=202612160345';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612160345';
+import { MODELS } from './services/weather.js?v=202612160345';
+import { createTheme } from './state/theme.js?v=202612160345';
+import { createRenderer } from './ui/renderer.js?v=202612160345';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612160345';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -50,10 +51,22 @@ function main() {
   });
 
   // ---------------------------------------------------------------- 地图
+  let pickSeq = 0;
+  let pickCtrl = null;
   mapCtrl = createMapController({
     containerId: 'map',
     surface: theme.getSurface(),
-    onPick: (lat, lon) => loadSite({ lat, lon, name: `${lat.toFixed(2)}°, ${lon.toFixed(2)}°` }),
+    onPick: async (lat, lon) => {
+      // 反向地理编码解析真实城市名；请求带 AbortController + 序列号防旧响应覆盖
+      const seq = ++pickSeq;
+      if (pickCtrl) pickCtrl.abort();
+      pickCtrl = new AbortController();
+      const coords = `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+      const resolved = await reverseGeocode(lat, lon, { signal: pickCtrl.signal })
+        .catch(() => null);
+      if (seq !== pickSeq) return;
+      loadSite({ lat, lon, name: resolved?.name || coords });
+    },
   });
 
   // ---------------------------------------------------------------- 渲染器
@@ -222,7 +235,7 @@ function main() {
     const { signal } = currentCtrl;
 
     ui.renderLoading(name);
-    mapCtrl.setPoint(lat, lon, noPan ? undefined : zoom);
+    mapCtrl.setPoint(lat, lon, noPan ? undefined : zoom, name);
 
     try {
       const now = new Date();
@@ -236,14 +249,14 @@ function main() {
       });
       if (my !== token) return;
 
-      const built = buildViewModel({
+      const built = assembleViewModel({
         name,
         latitude: lat,
         longitude: lon,
         utcOffsetHours,
         elevationM: bundle?.site?.elevation ?? 0,
         slotResults,
-        warnings: [],
+        ...(await computeSlotsAsync(slotResults, utcOffsetHours)),
         now,
       });
       if (my !== token) return;
@@ -257,18 +270,15 @@ function main() {
       // 真实值到了再刷新——否则 AQI 永远显示空、AOD 永远走 fallback）。
       if (bundle?.aodReady && bundle.aodPending) {
         const myToken = my;
-        bundle.aodReady.then(() => {
+        bundle.aodReady.then(async () => {
           if (myToken !== token || !vm) return;
           const fresh = deriveAllSlots(bundle, lat, lon, now);
-          const rebuilt = buildViewModel({
-            name,
-            latitude: lat,
-            longitude: lon,
-            utcOffsetHours,
+          const parts = await computeSlotsAsync(fresh, utcOffsetHours);
+          if (myToken !== token || !vm) return;
+          const rebuilt = assembleViewModel({
+            name, latitude: lat, longitude: lon, utcOffsetHours,
             elevationM: bundle?.site?.elevation ?? 0,
-            slotResults: fresh,
-            warnings: [],
-            now,
+            slotResults: fresh, ...parts, now,
           });
           vm = rebuilt;
           ui.render(vm, slotKey);

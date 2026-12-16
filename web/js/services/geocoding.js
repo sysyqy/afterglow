@@ -16,6 +16,9 @@
 /** Nominatim 端点。 */
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 
+/** Nominatim 反向地理编码端点。 */
+const NOMINATIM_REVERSE = 'https://nominatim.openstreetmap.org/reverse';
+
 /** Photon 端点。 */
 const PHOTON = 'https://photon.komoot.io/api/';
 
@@ -27,6 +30,31 @@ export const DEBOUNCE_MS = 250;
 
 /** 预取缓存：key = 坐标，value = Promise。 */
 const prefetch = new Map();
+
+/** SWR 缓存：新鲜期 10 分钟，超过后先返回旧值再后台刷新，最多保留 24 小时。 */
+const SWR_FRESH_MS = 10 * 60 * 1000;
+const SWR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** 搜索结果 SWR 缓存：key = 查询词。 */
+const searchCache = new Map();
+/** 反向地理编码 SWR 缓存：key = 坐标（4 位小数）。 */
+const reverseCache = new Map();
+
+const now = () => Date.now();
+
+/** 读 SWR 缓存：返回 {value, stale} 或 null。 */
+function swrGet(map, key) {
+  const hit = map.get(key);
+  if (!hit) return null;
+  const age = now() - hit.at;
+  if (age > SWR_MAX_AGE_MS) { map.delete(key); return null; }
+  return { value: hit.value, stale: age > SWR_FRESH_MS, at: hit.at };
+}
+
+function swrSet(map, key, value, max = 64) {
+  map.set(key, { value, at: now() });
+  while (map.size > max) map.delete(map.keys().next().value);
+}
 
 /** 带超时的 fetch。 */
 async function fetchJson(url, timeoutMs = TIMEOUT_MS, signal) {
@@ -47,13 +75,19 @@ async function fetchJson(url, timeoutMs = TIMEOUT_MS, signal) {
   }
 }
 
-/**
- * 搜索地名。
- *
- * @param {string} q 查询词（至少 2 个字符）
- * @returns {Promise<Array<{label, name, lat, lon}>>}
- */
-export async function geocode(q, signal) {
+/** 从 Nominatim 地址对象里挑一个最具体的城市名（简体优先、去掉繁体重复）。 */
+function pickCityName(address, fallback) {
+  if (!address) return fallback;
+  const raw = address.city || address.town || address.village || address.municipality
+    || address.county || address.state || address.country;
+  if (!raw) return fallback;
+  // Nominatim 的 zh 字段常是「洛杉矶;洛杉磯」或「加利福尼亚州;加利福尼亞州」双写
+  const first = String(raw).split(/[;；]| \/ |／/)[0].trim();
+  return first || fallback;
+}
+
+/** 真实网络拉取搜索（不查缓存）。 */
+async function fetchSearch(q, signal) {
   // ---- 主路：Nominatim
   try {
     const items = await fetchJson(
@@ -67,7 +101,8 @@ export async function geocode(q, signal) {
       lon: Number(it.lon),
     })).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon));
     if (out.length) return out;
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err;
     /* Nominatim 限流或超时，落到 Photon */
   }
 
@@ -85,6 +120,73 @@ export async function geocode(q, signal) {
       lon,
     };
   }).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+}
+
+/**
+ * 搜索地名（SWR：命中旧缓存秒回，同时后台静默刷新）。
+ *
+ * @param {string} q 查询词（至少 2 个字符）
+ * @returns {Promise<Array<{label, name, lat, lon}>>}
+ */
+export async function geocode(q, signal) {
+  const key = q.trim().toLowerCase();
+  const cached = swrGet(searchCache, key);
+  if (cached) {
+    if (cached.stale) {
+      // 后台静默更新，不阻塞调用方；失败静默保留旧值
+      fetchSearch(q).then((list) => swrSet(searchCache, key, list)).catch(() => {});
+    }
+    return cached.value;
+  }
+  const list = await fetchSearch(q, signal);
+  swrSet(searchCache, key, list);
+  return list;
+}
+
+/** 真实网络拉取反向地理编码（不查缓存）。 */
+async function fetchReverse(lat, lon, signal) {
+  const url = `${NOMINATIM_REVERSE}?format=jsonv2&zoom=10&addressdetails=1&accept-language=zh-CN`
+    + `&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`;
+  try {
+    const j = await fetchJson(url, 3500, signal);
+    const name = pickCityName(j?.address, '') || String(j?.display_name || '').split(',')[0].trim();
+    if (name) return { name, lat, lon };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+  // 备选：BigDataCloud 免费反向编码（无需 key）
+  try {
+    const j = await fetchJson(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(5)}`
+      + `&longitude=${lon.toFixed(5)}&localityLanguage=zh`,
+      5000, signal,
+    );
+    const name = j?.city || j?.locality || j?.principalSubdivision || '';
+    if (name) return { name: String(name).trim(), lat, lon };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+  return null;
+}
+
+/**
+ * 反向地理编码：经纬度 → 真实城市名（如「洛杉矶」）。
+ * SWR：旧缓存直接秒出，超过新鲜期时后台静默更新。
+ *
+ * @returns {Promise<{name:string, lat:number, lon:number, fromCache?:boolean}|null>}
+ */
+export async function reverseGeocode(lat, lon, { signal } = {}) {
+  const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  const cached = swrGet(reverseCache, key);
+  if (cached) {
+    if (cached.stale) {
+      fetchReverse(lat, lon).then((res) => { if (res) swrSet(reverseCache, key, res); }).catch(() => {});
+    }
+    return { ...cached.value, fromCache: true };
+  }
+  const res = await fetchReverse(lat, lon, signal);
+  if (res) swrSet(reverseCache, key, res);
+  return res;
 }
 
 /**
