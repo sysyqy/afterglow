@@ -18,7 +18,7 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, segmentTransmittance, rayHeightKm,
-} from '../core/raymarch.js?v=202612160301';
+} from '../core/raymarch.js?v=202612160345';
 
 /**
  * 颜色字符串 + 透明度 → `rgba()`。

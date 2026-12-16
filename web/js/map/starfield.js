@@ -50,7 +50,7 @@ import {
   sunApparent,
   solarPosition,
   refractionSaemundsson,
-} from '../core/astro.js?v=202612160301';
+} from '../core/astro.js?v=202612160345';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
@@ -948,9 +948,18 @@ export function createStarfield(canvas, { getCamera } = {}) {
     const p = projectAltAz(moon.elevation, moon.azimuth, chart);
     const sizeK = clamp(Math.min(state.w, state.h) / 900, 0.6, 1.4);
     const rPx = clamp(26 * Math.pow(1.6 / Math.max(zoom, 0.5), 0.45) * sizeK, 10, 40);
-    const margin = rPx * 6;
-    if (p.x < -margin || p.x > state.w + margin
-      || p.y < -margin || p.y > state.h + margin) return;
+    // 月亮贴近视口边缘时（方位等距投影的地平线落在屏幕四边之外），
+    // 不能按“圆心在屏幕外”直接丢弃，也不能被贴图/画布硬裁：
+    // 用光晕半径做软钳制，把圆心限制在可见范围内，保证月亮完整可见。
+    const halo = rPx * 5.2;
+    const padX = Math.min(state.w * 0.5, rPx * 1.15);
+    const padY = Math.min(state.h * 0.5, rPx * 1.15);
+    const drawX = clamp(p.x, padX, state.w - padX);
+    const drawY = clamp(p.y, padY, state.h - padY);
+    // 完全在视口外且离边缘超过光晕半径时不画
+    if (p.x < -halo || p.x > state.w + halo || p.y < -halo || p.y > state.h + halo) return;
+    p.x = drawX;
+    p.y = drawY;
 
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';

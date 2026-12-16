@@ -56,7 +56,7 @@ const HTML_RE = /(\b(?:href|src))="([^"#:?]+\.(?:css|js|webmanifest))(?:\?v=[^"]
 
 /** JS：相对导入说明符（带或不带 ?v=） */
 const SPEC_RE = /(['"])(\.{1,2}\/[^'"\s]+?\.js)(\?v=[^'"]*)?\1/g;
-const IMPORT_LINE_RE = /\bfrom\s*['"]|import\s*\(|^\s*(?:import|export)\b/;
+const IMPORT_LINE_RE = /\bfrom\s*['"]|import\s*\(|^\s*(?:import|export)\b|new\s+URL\s*\(/;
 
 function walkJs(dir, out = []) {
   for (const name of readdirSync(dir)) {

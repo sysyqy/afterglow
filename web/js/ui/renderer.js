@@ -5,11 +5,11 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS, MODES } from '../state/theme.js?v=202612160301';
-import { MODEL_LABELS } from '../services/weather.js?v=202612160301';
-import { createProfileCanvas } from './profile-canvas.js?v=202612160301';
-import { exportPoster } from './poster-export.js?v=202612160301';
-import { SLOTS } from './viewmodel.js?v=202612160301';
+import { MODE_LABELS, MODES } from '../state/theme.js?v=202612160345';
+import { MODEL_LABELS } from '../services/weather.js?v=202612160345';
+import { createProfileCanvas } from './profile-canvas.js?v=202612160345';
+import { exportPoster } from './poster-export.js?v=202612160345';
+import { SLOTS } from './viewmodel.js?v=202612160345';
 
 const $ = (id) => document.getElementById(id);
 

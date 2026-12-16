@@ -7,7 +7,7 @@
  * 分辨率 1080×1920（2x），导出时按 devicePixelRatio 保持清晰。
  */
 
-import { CLOUD_BASE_KM, CLOUD_TOP_KM } from '../core/raymarch.js?v=202612160301';
+import { CLOUD_BASE_KM, CLOUD_TOP_KM } from '../core/raymarch.js?v=202612160345';
 
 /** 海报尺寸。 */
 const W = 1080;
