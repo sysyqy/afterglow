@@ -566,9 +566,8 @@ def lit_cloud_base_height(sun_elevation_deg: float, distance_km: float = 0.0) ->
 
     推导
     ----
-    1. 沿太阳方位角走水平距离 d，该处地平线相对观测者地平线下沉
-       ``sag = R - sqrt(R² - d²)``，折合角度 ``sag / R`` 弧度。
-    2. 该处的**当地**太阳高度角为 ``h' = h + sag / R``。
+    1. 沿太阳方位角走地面距离 d，该处的地心夹角为 ``d / R`` 弧度。
+    2. 该处的**当地**太阳高度角为 ``h' = h + d / R``。
     3. 当地若 ``h' >= 0``，连地面都被照亮，返回 0。
     4. 否则阳光擦过地球表面才能到达，该处上空仍被照亮的最低高度为
        ``z = R · (1 / cos|h'| - 1)``（地球曲率造成的地平线下沉）。
@@ -602,8 +601,7 @@ def lit_cloud_base_height(sun_elevation_deg: float, distance_km: float = 0.0) ->
     """
     r = _EARTH_RADIUS_KM
     d = min(abs(distance_km), r * 0.999)
-    sag_km = r - math.sqrt(r * r - d * d)
-    local_elev = sun_elevation_deg + sag_km / r * RAD
+    local_elev = sun_elevation_deg + (d / r) * RAD
     if local_elev >= 0.0:
         return 0.0
     return r * (1.0 / math.cos(abs(local_elev) * DEG) - 1.0)

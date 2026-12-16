@@ -349,8 +349,8 @@ export function moonGeocentric(date, opts = {}) {
     sunLambda,
     elongation,
     illumination,
-    /** 相位角 0~1 的周期位置：0 新月 / 0.25 上弦 / 0.5 满月 / 0.75 下弦。 */
-    phase: elongation / 360,
+    /** 相位角 0~1 的周期位置：0 新月 / 0.25 上弦 / 0.5 满月 / 0.75 下弦 / 1 新月。 */
+    phase: waxing ? elongation / 360 : 1 - elongation / 360,
     waxing,
     phaseName: phaseLabel(elongation, waxing),
   };

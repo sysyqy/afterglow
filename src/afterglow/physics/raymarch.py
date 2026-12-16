@@ -5,9 +5,9 @@
 太阳落到地平线下之后，阳光是擦过地球表面去照亮高空云的。观测点太阳高度角
 h、沿太阳方向距离 d 处，仍被照亮的最低云底高度由球面几何决定：
 
-    sag  = R - sqrt(R² - d²)          # 该处地平线相对观测点下沉
-    h'   = h + sag/R                  # 该处当地太阳高度角
-    z    = R·(1/cos|h'| - 1)          # h' < 0 时受光最低高度
+    theta = d / R                       # 该处的地心夹角（弧度）
+    h'    = h + theta                   # 该处当地太阳高度角
+    z     = R·(1/cos|h'| - 1)           # h' < 0 时受光最低高度
 
 这个几何在 Phase 1 已用 NREL SPA 校验过，本模块直接复用
 :func:`afterglow.astro.solar.lit_cloud_base_height`，不重新推导。
@@ -264,7 +264,7 @@ def segment_transmittance(
     # 降水消光：光束海拔越低、穿过的雨柱越厚；0 km 贴地时取满值。
     # 旧版直接乘 ray_height_km，在 0 km 时恒为 0（暴雨也不衰减）。
     if precipitation_mm > 0.0 and ray_height_km < CLOUD_TOP_KM["mid"]:
-        height_factor = max(0.0, 1.0 - ray_height_km / CLOUD_TOP_KM["high"])
+        height_factor = max(0.0, 1.0 - ray_height_km / CLOUD_TOP_KM["mid"])
         tau += PRECIP_EXTINCTION * precipitation_mm * height_factor
 
     return math.exp(-tau)

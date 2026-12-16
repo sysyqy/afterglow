@@ -49,9 +49,10 @@ from afterglow.physics.raymarch import (  # noqa: E402
     summarize_timeline,
 )
 
+# 球面几何受光高度：当地太阳高度角 h' = h + d/R（地心夹角，非 sag/R）。
 HEIGHT_REFS = [
-    (-1, 100, 0.96), (-1, 400, 0.76), (-2, 100, 3.86),
-    (-2, 400, 3.46), (-4, 100, 15.50), (-4, 400, 14.69),
+    (-1, 100, 0.009836), (-1, 400, 0.0), (-2, 100, 1.175764),
+    (-2, 400, 0.0), (-4, 100, 9.340628), (-4, 400, 0.157374),
 ]
 
 SEG_CASES = [
@@ -61,6 +62,9 @@ SEG_CASES = [
     ("above-cloud", 0.9, 0.9, 0.9, 0.0, 13.0),
     ("underground", 0.0, 0.0, 0.0, 0.0, -1.0),
     ("with-precip", 0.5, 0.5, 0.5, 2.0, 5.0),
+    # 中云顶（7 km）降水衰减必须连续归零，不能出现跳变
+    ("precip-just-below-mid-top", 0.0, 0.0, 0.0, 2.0, 6.999),
+    ("precip-at-mid-top", 0.0, 0.0, 0.0, 2.0, 7.0),
 ]
 
 ASTRO_POINTS = [
@@ -291,8 +295,9 @@ def main() -> int:
     # ================= raymarch =================
     lines.append("")
     lines.append("=== 5. raymarch：受光高度 ===")
-    for (h, d, _e), jr in zip(HEIGHT_REFS, js["heightRefs"]):
+    for (h, d, e), jr in zip(HEIGHT_REFS, js["heightRefs"]):
         cmp(f"h={h:+d}° d={d}km", ray_height_km(h, d), jr["got"], tol["angleDeg"])
+        cmp(f"h={h:+d}° d={d}km 基准", ray_height_km(h, d), e, tol["angleDeg"])
 
     lines.append("")
     lines.append("=== 6. raymarch：段透射率 ===")

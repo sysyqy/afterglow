@@ -310,8 +310,17 @@ export function createProfileCanvas({ canvas, tip }) {
   canvas.addEventListener('touchmove', onMove, { passive: true });
   window.addEventListener('resize', onResize);
 
+  /** 清空画布与提示；清掉模型，避免后续 resize 把旧地点的图重画回来。 */
+  const clear = () => {
+    model = null;
+    hoverIndex = -1;
+    if (tip) tip.hidden = true;
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  };
+
   return {
     draw,
+    clear,
     destroy() {
       canvas.removeEventListener('mousemove', onMove);
       canvas.removeEventListener('mouseleave', onLeave);

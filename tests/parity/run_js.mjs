@@ -128,10 +128,11 @@ out.optics.singleScattering = (() => {
 })();
 
 // ================= raymarch =================
+// 球面几何受光高度：当地太阳高度角 h' = h + d/R（地心夹角，非 sag/R）。
 const HEIGHT_REFS = [
-  { h: -1, d: 100, expect: 0.96 }, { h: -1, d: 400, expect: 0.76 },
-  { h: -2, d: 100, expect: 3.86 }, { h: -2, d: 400, expect: 3.46 },
-  { h: -4, d: 100, expect: 15.50 }, { h: -4, d: 400, expect: 14.69 },
+  { h: -1, d: 100, expect: 0.009836 }, { h: -1, d: 400, expect: 0.0 },
+  { h: -2, d: 100, expect: 1.175764 }, { h: -2, d: 400, expect: 0.0 },
+  { h: -4, d: 100, expect: 9.340628 }, { h: -4, d: 400, expect: 0.157374 },
 ];
 for (const r of HEIGHT_REFS) {
   const got = rm.rayHeightKm(r.h, r.d);
@@ -145,6 +146,9 @@ const SEG_CASES = [
   { name: 'above-cloud', cl: 0.9, cm: 0.9, ch: 0.9, pr: 0, z: 13.0 },
   { name: 'underground', cl: 0, cm: 0, ch: 0, pr: 0, z: -1.0 },
   { name: 'with-precip', cl: 0.5, cm: 0.5, ch: 0.5, pr: 2.0, z: 5.0 },
+  // 中云顶（7 km）降水衰减必须连续归零，不能出现跳变
+  { name: 'precip-just-below-mid-top', cl: 0, cm: 0, ch: 0, pr: 2.0, z: 6.999 },
+  { name: 'precip-at-mid-top', cl: 0, cm: 0, ch: 0, pr: 2.0, z: 7.0 },
 ];
 for (const c of SEG_CASES) {
   out.segmentCases.push({

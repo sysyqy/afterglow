@@ -401,7 +401,7 @@ def build_forecast(
                 ))
                 continue
 
-            res = raymarch(pos.elevation_deg, pts, horizon)
+            res = raymarch(pos.elevation_deg, pts, horizon, event_kind=kind)
             score = raymarch_score(res, aod)
 
             # 鲜艳度与颜色：从旧单点模型取（保留光学色度学）

@@ -118,8 +118,22 @@ export function createRenderer({
     els.status.classList.toggle('is-error', isError);
   }
 
+  /** 清空旧地点留下的光路剖面画布与悬浮提示。 */
+  function clearProfile() {
+    if (els.profileTip) els.profileTip.hidden = true;
+    if (profile?.clear) {
+      profile.clear();
+      return;
+    }
+    if (els.profileCanvas) {
+      const ctx = els.profileCanvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, els.profileCanvas.width, els.profileCanvas.height);
+    }
+  }
+
   // ---------------------------------------------------------------- 空态
   function renderEmpty(title, hint) {
+    clearProfile();
     els.empty.hidden = false;
     els.content.hidden = true;
     els.footer.hidden = true;
@@ -573,6 +587,7 @@ export function createRenderer({
      * 旧版失败后骨架条留在页面上（用户截图：主卡片空黑框 + 两条灰骨架）。
      */
     clearSkeletons() {
+      clearProfile();
       for (const el of [els.verdict, els.models, els.timeline, els.swatches]) {
         if (!el) continue;
         el.innerHTML = '';
@@ -613,6 +628,7 @@ export function createRenderer({
 
     /** 渲染加载骨架。 */
     renderLoading(name) {
+      clearProfile();
       els.empty.hidden = true;
       els.content.hidden = false;
       els.footer.hidden = true;
@@ -659,6 +675,7 @@ export function createRenderer({
 
       if (slot.empty) {
         // B18：区分极昼极夜 / 数据失败，不留空黑框与骨架条
+        clearProfile();
         const isPolar = /极昼|极夜/.test(slot.reason || '');
         this.renderNoData(isPolar ? 'polar' : 'error', slot.reason);
         els.timeline.innerHTML = '';

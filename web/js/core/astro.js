@@ -281,8 +281,7 @@ export function solarEvents(localDate, lat, lon, utcOffsetHours = 0) {
 export function litCloudBaseHeight(sunElevDeg, distanceKm = 0) {
   const r = EARTH_RADIUS_KM;
   const d = Math.min(Math.abs(distanceKm), r * 0.999);
-  const sagKm = r - Math.sqrt(r * r - d * d);
-  const localElev = sunElevDeg + sagKm / r * RAD;
+  const localElev = sunElevDeg + (d / r) * RAD;
   if (localElev >= 0) return 0;
   return r * (1 / Math.cos(Math.abs(localElev) * DEG) - 1);
 }

@@ -153,8 +153,7 @@ h_app = h_true + R'
 ```text
 litCloudBaseHeight(sunElevDeg, distanceKm):
   d = min(|distanceKm|, 0.999 R)
-  sag = R − sqrt(R² − d²)
-  h' = sunElevDeg + sag/R × 180/π
+  h' = sunElevDeg + (d/R) × 180/π
   if h' >= 0: return 0
   return R × (1/cos|h'| − 1)
 ```
@@ -298,7 +297,7 @@ cloudTau(f, base, top, rayH, k) =
 tau = cloudTau(low, 1.5, 3.0, rayH, 2.4)
     + cloudTau(mid, 4.5, 7.0, rayH, 1.4)
     + cloudTau(high, 9.0, 12.0, rayH, 0.6)
-    + 1.2 · precip · max(0, 1 − rayH/12)   若 precip > 0 且 rayH < 7
+    + 1.2 · precip · max(0, 1 − rayH/7)    若 precip > 0 且 rayH < 7
 
 T = exp(−tau)
 ```
@@ -348,12 +347,12 @@ score = 100 · canvas · transTerm · occlusion · transparency · terrainWindow
 
 | 场景 | T | canvas | occlusion | score | blockType |
 |---|---|---|---|---|---|
-| perfect-high-cloud | 1.0000 | 0.879 | 0.970 | 85.30 | — |
-| upstream-low-cloud-wall | 0.1379 | 0.853 | 0.925 | 6.83 | blocked_upstream |
-| local-overcast | 0.3478 | 0.419 | 0.150 | 2.18 | overcast_local |
+| perfect-high-cloud | 0.8353 | 0.879 | 0.970 | 71.25 | — |
+| upstream-low-cloud-wall | 0.0345 | 0.853 | 0.925 | 0.86 | blocked_upstream |
+| local-overcast | 0.0130 | 0.419 | 0.150 | 0.02 | overcast_local |
 | clear-sky-no-canvas | 1.0000 | 0.164 | 1.000 | 15.00 | — |
-| heavy-haze | 1.0000 | 0.899 | 0.936 | 44.06 | — |
-| mountain-occlusion | 1.0000 | 0.879 | 0.970 | 59.71 | — |
+| heavy-haze | 0.6977 | 0.899 | 0.936 | 30.74 | — |
+| mountain-occlusion | 0.4907 | 0.879 | 0.970 | 29.30 | blocked_upstream |
 | high-plateau | 1.0000 | 0.966 | 0.964 | 93.17 | — |
 
 ### 3.6 主力云层与配色

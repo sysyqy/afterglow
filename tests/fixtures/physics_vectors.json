@@ -386,10 +386,11 @@
       "description": "alpha_horizon = 3.0° 的明显山体遮挡，见日落比平地提前十几分钟，高云受光窗口被压缩。",
       "expect": {
         "isClearSky": false,
-        "blocked": false,
+        "blocked": true,
         "terrainDiagnosisRequired": true,
         "scoreBelowScenario": "perfect-high-cloud",
-        "sunriseAdvanceMinMin": 8.0
+        "sunriseAdvanceMinMin": 8.0,
+        "blockType": "blocked_upstream"
       },
       "input": {
         "latitude": 30.5728,

@@ -9,9 +9,9 @@
  * 太阳落到地平线下之后，阳光是擦过地球表面去照亮高空云的。观测点太阳高度角
  * h、沿太阳方向距离 d 处，仍被照亮的最低云底高度由球面几何决定：
  *
- *     sag  = R - sqrt(R² - d²)          // 该处地平线相对观测点下沉
- *     h'   = h + sag/R                  // 该处当地太阳高度角
- *     z    = R·(1/cos|h'| - 1)          // h' < 0 时受光最低高度
+ *     theta = d / R                      // 该处的地心夹角（弧度）
+ *     h'    = h + theta                  // 该处当地太阳高度角
+ *     z     = R·(1/cos|h'| - 1)          // h' < 0 时受光最低高度
  *
  * 地形遮挡
  * --------
@@ -177,8 +177,7 @@ const RAD = 180 / Math.PI;
 export function litCloudBaseHeight(sunElevDeg, distanceKm = 0) {
   const r = EARTH_RADIUS_KM;
   const d = Math.min(Math.abs(distanceKm), r * 0.999);
-  const sagKm = r - Math.sqrt(r * r - d * d);
-  const localElev = sunElevDeg + sagKm / r * RAD;
+  const localElev = sunElevDeg + (d / r) * RAD;
   if (localElev >= 0) return 0;
   return r * (1 / Math.cos(Math.abs(localElev) * DEG) - 1);
 }
@@ -237,7 +236,7 @@ export function segmentTransmittance(
   // 降水消光：光束海拔越低、穿过的雨柱越厚；0 km 贴地时取满值。
   // 旧版直接乘 rayHeightKm，在 0 km 时恒为 0（暴雨也不衰减）。
   if (precipitationMm > 0.0 && rayHeightKm < CLOUD_TOP_KM.mid) {
-    const heightFactor = Math.max(0.0, 1.0 - rayHeightKm / CLOUD_TOP_KM.high);
+    const heightFactor = Math.max(0.0, 1.0 - rayHeightKm / CLOUD_TOP_KM.mid);
     tau += PRECIP_EXTINCTION * precipitationMm * heightFactor;
   }
 

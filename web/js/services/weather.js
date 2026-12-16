@@ -278,6 +278,18 @@ function readLocal(key) {
   }
 }
 
+function removeLocal(key) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    if (Object.prototype.hasOwnProperty.call(all, key)) {
+      delete all[key];
+      localStorage.setItem(LS_KEY, JSON.stringify(all));
+    }
+  } catch {
+    /* 存储已满或被禁用：只留内存缓存 */
+  }
+}
+
 function writeLocal(key, bundle) {
   try {
     const all = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
@@ -314,16 +326,20 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
   const key = cacheKey(latitude, longitude, now);
   if (!force) {
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return { ...hit.bundle, fromCache: true };
+    // aodPending 的缓存不直接用：它锁死了 AOD=fallback 状态 20 分钟，
+    // 后续每次命中都不会重试补拉。改成重新请求一次（AOD 到位后写回的缓存才是完整的）。
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS && !hit.bundle?.aodPending) {
+      return { ...hit.bundle, fromCache: true };
+    }
+    if (hit?.bundle?.aodPending) cache.delete(key);
     const local = readLocal(key);
     if (local) {
-      // aodPending 的缓存不直接用：它锁死了 AOD=fallback 状态 20 分钟，
-      // 后续每次命中都不会重试补拉。改成重新请求一次（AOD 到位后写回的缓存才是完整的）。
       if (!local.aodPending) {
         cache.set(key, { at: Date.now(), bundle: local });
         return { ...local, fromCache: true, aodReady: Promise.resolve(true) };
       }
-      try { localStorage.removeItem(LS_KEY); } catch { /* 忽略 */ }
+      // 只淘汰这一个地点的 pending 缓存，不能清空其它地点的缓存
+      removeLocal(key);
     }
   }
 
