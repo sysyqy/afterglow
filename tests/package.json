@@ -1,34 +1,20 @@
 {
   "name": "afterglow",
   "version": "1.0.0",
-  "description": "Afterglow 朝霞晚霞预报：Python/JS 同源对拍、单源评估单测、入口对齐与 Playwright 端到端检查",
+  "description": "Afterglow 全球霞光观赏预报：Python/JS 同源对拍、时区与单源评估单测、MapLibre 地图/太阳/流星 Playwright 回归",
   "main": "index.js",
-  "directories": {
-    "test": "tests"
-  },
+  "directories": { "test": "tests" },
   "scripts": {
-    "test": "node parity/entry_alignment.mjs && node unit_assessment.mjs",
-    "test:e2e": "node e2e/round2.mjs"
+    "test": "node parity/entry_alignment.mjs && node unit_assessment.mjs && node unit_timezone.mjs && node unit_meteor.mjs && node unit_polar.mjs",
+    "test:e2e": "node e2e/core.mjs && node e2e/map.mjs && node e2e/sun.mjs && node e2e/meteor.mjs",
+    "test:e2e:long": "node e2e/meteor_long.mjs"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/sysyqy/afterglow.git"
-  },
-  "keywords": [
-    "afterglow",
-    "sunset",
-    "sunrise",
-    "meteorology",
-    "maplibre-gl"
-  ],
+  "repository": { "type": "git", "url": "git+https://github.com/sysyqy/afterglow.git" },
+  "keywords": ["afterglow", "sunset", "sunrise", "meteorology", "maplibre-gl"],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
-  "bugs": {
-    "url": "https://github.com/sysyqy/afterglow/issues"
-  },
+  "bugs": { "url": "https://github.com/sysyqy/afterglow/issues" },
   "homepage": "https://github.com/sysyqy/afterglow#readme",
-  "devDependencies": {
-    "playwright": "^1.66.0"
-  }
+  "devDependencies": { "playwright": "^1.66.0" }
 }

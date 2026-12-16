@@ -37,7 +37,7 @@ export const CONFIDENCE_MEDIUM_MAX = 28.0;
 
 /** 万里无云时火烧云得分上限。严格低于 20。
  *  单一来源（B6）：从 raymarch.js 导入，不再重复定义。 */
-import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612170308';
+import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612170430';
 export { CLEAR_SKY_SCORE_CAP };
 
 /** 地形遮挡仰角超过此值必须输出诊断文案。 */
@@ -167,13 +167,13 @@ function skyType(outcomes) {
 /** 一句话结论。 */
 function verdict(score, confidence, isClear, blocked) {
   if (score === null || score === undefined) return '数据不足，无法判断';
-  if (isClear) return '晴空微霞，没有火烧云';
+  if (isClear) return '晴空微霞，缺少成片的受光云层';
   if (score >= 75) {
-    if (confidence === 'low') return '有机会烧起来，但三套模型分歧大，出门前看一眼卫星云图';
+    if (confidence === 'low') return '观赏条件不错，但预报数据分歧较大，出门前先看卫星云图';
     return '值得蹲守，云和光都配合';
   }
   if (score >= 55) {
-    if (confidence === 'low') return '有希望，模型意见不一，出发前先看云图';
+    if (confidence === 'low') return '有希望，但预报数据存在分歧，出发前先看云图';
     return '值得去看看';
   }
   if (score >= 35) {
@@ -269,7 +269,7 @@ function diagnosis(outcomes, consensusScore, confidence, spread, isClear, opts) 
   if (isClear) {
     lines.push(
       '本地中高云总和不足 8%，没有可受光的画布云，'
-      + '今天没有火烧云但有干净的粉紫天际线',
+      + '霞光以干净的粉紫天际线为主',
     );
   }
 
@@ -485,7 +485,7 @@ export function evaluateDataConfidence(opts = {}) {
 
 function verdictSingle(score, confidence, isClear, blocked) {
   if (score === null || score === undefined) return '数据不足，无法判断';
-  if (isClear) return '晴空微霞，没有火烧云';
+  if (isClear) return '晴空微霞，缺少成片的受光云层';
   if (score >= 75) {
     return confidence === 'low'
       ? '观赏条件不错，但数据不完整，出门前先看卫星云图'
@@ -577,7 +577,7 @@ export function buildAssessment(outcome, opts = {}) {
     lines.push(`当前能见度约 ${fmt0(visibilityM)} m，局地雾或低云会让霞光偏灰`);
   }
   if (outcome.isClearSky) {
-    lines.push('本地中高云总和不足 8%，没有可受光的画布云，今天没有火烧云但有干净的粉紫天际线');
+    lines.push('本地中高云总和不足 8%，缺少可受光的画布云，霞光以干净的粉紫天际线为主');
   }
   // 数据降级原因放在诊断里，不只藏在数据面板
   for (const r of reasons) {

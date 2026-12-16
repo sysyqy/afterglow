@@ -13,7 +13,8 @@
  * 超过新鲜期但不到 24 小时的缓存先秒出，同时后台刷新并在返回里附 refreshPromise。
  */
 
-import { raymarch } from '../core/raymarch.js?v=202612170308';
+import { raymarch } from '../core/raymarch.js?v=202612170430';
+import { localParts } from '../core/siteTime.js?v=202612170430';
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
@@ -75,7 +76,7 @@ const MODEL_TIMEOUT_MS = 7000;
 const AOD_FIRST_PAINT_MS = 1200;
 /** AOD 最长等待时间。 */
 const AOD_MAX_WAIT_MS = 5000;
-const LS_KEY = 'afterglow.site-cache.v3';
+const LS_KEY = 'afterglow.site-cache.v4';
 const LS_MAX_ENTRIES = 16;
 
 const cache = new Map();
@@ -582,6 +583,7 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
     const bundle = {
       latitude, longitude,
       utcOffsetHours: site.utc_offset_seconds / 3600,
+      timezone: typeof site.timezone === 'string' ? site.timezone : null,
       azimuths: azList,
       site,
       rays: Array.isArray(ray) ? ray : [],
@@ -653,6 +655,7 @@ export async function fetchSiteBundle({ latitude, longitude, azimuths, now, sign
  */
 export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   const { site, rays, terrain, terrainCoords, azimuths, utcOffsetHours } = bundle;
+  const timeZone = typeof bundle.timezone === 'string' ? bundle.timezone : null;
   const sourceModel = bundle.sourceModel && bundle.site?.hourly?.[`cloud_cover_low_${bundle.sourceModel}`]
     ? bundle.sourceModel
     : PRIMARY_MODEL;
@@ -663,11 +666,16 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
     warnings.push(`ECMWF 主数据源不可用${why}，本时段全部使用备用 GFS 数据，仅供参考`);
   }
 
-  // 观测点的时间轴是当地时间，光路点与 AOD 是 GMT
-  const localKey = new Date(whenUtc.getTime() + utcOffsetHours * 3600e3);
+  // 观测点的时间轴是地点当地时间（按 IANA 时区随夏令时变化），光路点与 AOD 是 GMT
   const pad = (n) => String(n).padStart(2, '0');
-  const localStamp = `${localKey.getUTCFullYear()}-${pad(localKey.getUTCMonth() + 1)}-`
-    + `${pad(localKey.getUTCDate())}T${pad(localKey.getUTCHours())}:00`;
+  const hourStamp = (d) => {
+    const p = localParts(d, timeZone);
+    if (p) return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:00`;
+    const local = new Date(d.getTime() + utcOffsetHours * 3600e3);
+    return `${local.getUTCFullYear()}-${pad(local.getUTCMonth() + 1)}-`
+      + `${pad(local.getUTCDate())}T${pad(local.getUTCHours())}:00`;
+  };
+  const localStamp = hourStamp(whenUtc);
   const timeIndex = site.hourly.time.indexOf(localStamp);
   const gmtStamp = whenUtc.toISOString().slice(0, 13) + ':00';
   const aqIndex = bundle.aq?.hourly?.time?.indexOf(gmtStamp) ?? -1;
@@ -747,8 +755,7 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
   }
 
   // ---- 当前小时的微气候
-  const nowStamp = new Date(nowUtc.getTime() + utcOffsetHours * 3600e3).toISOString();
-  const nowKey = `${nowStamp.slice(0, 10)}T${nowStamp.slice(11, 13)}:00`;
+  const nowKey = hourStamp(nowUtc);
   const nowIndex = site.hourly.time.indexOf(nowKey);
   const ci = nowIndex >= 0 ? nowIndex : timeIndex;
   const cur = site.current || {};
@@ -827,6 +834,7 @@ export function deriveSite(bundle, { azimuthDeg, whenUtc, nowUtc }) {
     latitude: bundle.latitude,
     longitude: bundle.longitude,
     utcOffsetHours,
+    timeZone,
     timeIndex,
     sourceModel,
     sourceLabel,

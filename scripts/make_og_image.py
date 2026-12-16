@@ -178,16 +178,16 @@ def main():
     # 文本
     d = ImageDraw.Draw(bg)
     d.text((228, 106), "afterglow", font=font(FONT_EN, 40), fill=(244, 246, 252, 255))
-    d.text((230, 166), "朝霞与晚霞预报", font=font(FONT_REG, 19), fill=(160, 174, 204, 255))
+    d.text((230, 166), "全球霞光观赏预报", font=font(FONT_REG, 19), fill=(160, 174, 204, 255))
 
-    d.text((112, 262), "400 KM 光路 · ECMWF / ICON / GFS 独立评分", font=font(FONT_BOLD, 22), fill=(255, 172, 122, 255))
-    d.text((104, 298), "晚霞预报", font=font(FONT_BOLD, 122), fill=(249, 250, 254, 255))
-    d.text((112, 460), "今晚的晚霞值不值得出门？朝霞、火烧云与追霞指数一次看清",
+    d.text((112, 262), "ECMWF 主数据源 · 朝霞与晚霞观赏条件", font=font(FONT_BOLD, 22), fill=(255, 172, 122, 255))
+    d.text((104, 312), "全球霞光观赏预报", font=font(FONT_BOLD, 86), fill=(249, 250, 254, 255))
+    d.text((112, 460), "查看全球地点日出与日落时段的霞光观赏条件",
            font=font(FONT_REG, 25), fill=(204, 214, 235, 255))
 
     # 底部小字（落在地球暗部）
-    d.text((112, CH - 50), "afterglow · 朝霞晚霞预报", font=font(FONT_REG, 18), fill=(132, 144, 172, 255))
-    d.text((CW - 410, CH - 48), "NASA GIBS · Open-Meteo · MapLibre", font=font(FONT_EN, 15), fill=(112, 124, 152, 255))
+    d.text((112, CH - 50), "Afterglow · Sunrise & Sunset Glow Forecast", font=font(FONT_REG, 18), fill=(132, 144, 172, 255))
+    d.text((CW - 410, CH - 48), "Esri · OpenFreeMap · Open-Meteo", font=font(FONT_EN, 15), fill=(112, 124, 152, 255))
 
     # 细边框，压缩后边缘干净
     d.rectangle([1, 1, CW - 2, CH - 2], outline=(52, 64, 96, 255), width=2)

@@ -68,6 +68,18 @@ export function nightOverlayColorAtElevation(elevDeg) {
   return [lutR[idx], lutG[idx], lutB[idx], lutA[idx] / 255];
 }
 
+// 极区（|lat| >= 80°）的夜色由极区瓦片协议逐像素预合成进底图，CanvasSource 无法覆盖
+// 球面极冠；图层在这条纬度带渐进让出透明度，77° 以下保持完整夜色，两层在 77°–80° 平滑交接，避免过渡带过窄出现可见圆环。
+export const POLAR_BAKE_LAT = 77;
+export const POLAR_FULL_LAT = 80;
+
+export function polarNightKeep(latDeg) {
+  const abs = Math.abs(latDeg);
+  if (abs <= POLAR_BAKE_LAT) return 1;
+  if (abs >= POLAR_FULL_LAT) return 0;
+  return 1 - (abs - POLAR_BAKE_LAT) / (POLAR_FULL_LAT - POLAR_BAKE_LAT);
+}
+
 /**
  * 把给定太阳直射点画到离屏 canvas 上。
  *
@@ -89,12 +101,14 @@ export function renderNightOverlay(canvas, subsolar) {
 
   const rowSin = new Float32Array(H);
   const rowCos = new Float32Array(H);
+  const rowKeep = new Float32Array(H);
   for (let y = 0; y < H; y++) {
     // CanvasSource 贴图按 Web Mercator 投影，行与纬度不是线性关系
     const mercY = Math.PI * (1 - 2 * (y + 0.5) / H);
     const lat = Math.atan(Math.sinh(mercY));
     rowSin[y] = Math.sin(lat);
     rowCos[y] = Math.cos(lat);
+    rowKeep[y] = polarNightKeep(lat / RAD);
   }
   const colCos = new Float32Array(W);
   for (let x = 0; x < W; x++) {
@@ -107,13 +121,18 @@ export function renderNightOverlay(canvas, subsolar) {
   for (let y = 0; y < H; y++) {
     const rs = rowSin[y] * sinDec;
     const rc = rowCos[y] * cosDec;
+    const keep = rowKeep[y];
     for (let x = 0; x < W; x++) {
-      const s = rs + rc * colCos[x];
-      const idx = Math.max(0, Math.min(NLUT - 1, ((s + 1) * scale) | 0));
-      data[p] = lutR[idx];
-      data[p + 1] = lutG[idx];
-      data[p + 2] = lutB[idx];
-      data[p + 3] = lutA[idx];
+      if (keep <= 0) {
+        data[p] = 0; data[p + 1] = 0; data[p + 2] = 0; data[p + 3] = 0;
+      } else {
+        const s = rs + rc * colCos[x];
+        const idx = Math.max(0, Math.min(NLUT - 1, ((s + 1) * scale) | 0));
+        data[p] = lutR[idx];
+        data[p + 1] = lutG[idx];
+        data[p + 2] = lutB[idx];
+        data[p + 3] = Math.round(lutA[idx] * keep);
+      }
       p += 4;
     }
   }

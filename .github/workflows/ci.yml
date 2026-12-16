@@ -14,6 +14,8 @@ on:
       - 'scripts/**'
       - 'web/**'
       - 'tests/**'
+      - 'docs/**'
+      - 'README.md'
       - 'requirements.txt'
       - 'pyproject.toml'
       - '.github/workflows/ci.yml'
@@ -61,12 +63,50 @@ jobs:
         run: node tests/parity/entry_alignment.mjs
       - name: 单数据源评估与数据可信度测试
         run: node tests/unit_assessment.mjs
+      - name: IANA 时区 / DST 测试
+        run: node tests/unit_timezone.mjs
+      - name: 流星与极区协议单测
+        run: |
+          node tests/unit_meteor.mjs
+          node tests/unit_polar.mjs
+
+  # ---------------------------------------------------------------- 浏览器回归
+  e2e:
+    name: 浏览器回归（Playwright）
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+      - name: 安装测试依赖
+        working-directory: tests
+        run: npm ci
+      - name: 安装 Chromium
+        working-directory: tests
+        run: npx playwright install --with-deps chromium
+      - name: 运行核心 Playwright 回归（core / map / sun / meteor）
+        working-directory: tests
+        run: npm run test:e2e
+      - name: 上传失败证据（截图、trace、控制台与网络摘要）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-evidence
+          path: tests/e2e/artifacts
+          if-no-files-found: ignore
 
   # ---------------------------------------------------------------- 构建 Pages 产物
   build:
     name: 构建 Pages 产物
     runs-on: ubuntu-latest
-    needs: verify
+    needs: [verify, e2e]
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     permissions:
       contents: read

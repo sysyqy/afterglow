@@ -32,6 +32,7 @@ tests/e2e/baseline/
 tests/e2e/verify/
 tests/e2e/verify-strict/
 tests/e2e/*.log
+tests/e2e/artifacts/
 
 # 本地规划、报告与过程文档不入库
 plans/

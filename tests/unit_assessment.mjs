@@ -79,8 +79,8 @@ check('晴空微霞封顶且不冒充火烧云', () => {
   });
   const a = buildAssessment(o, { dataQuality: { cloudCoverage: 1, terrainAvailable: true } });
   assert.ok(a.score <= 40);
-  assert.equal(a.verdict, '晴空微霞，没有火烧云');
-  assert.ok(a.diagnosis.some((d) => d.includes('没有可受光的画布云')));
+  assert.equal(a.verdict, '晴空微霞，缺少成片的受光云层');
+  assert.ok(a.diagnosis.some((d) => d.includes('缺少可受光的画布云')));
 });
 
 check('数据源失败时明确返回无法判断', () => {

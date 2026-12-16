@@ -5,52 +5,53 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
   <meta name="theme-color" content="#EBF2F9">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="用 ECMWF 数据和 400 公里云层光路，算你所在机位今晚的晚霞、朝霞观赏指数，结合卫星云图与地形遮挡，告诉你值不值得出门。免费、无需登录。">
-  <meta name="keywords" content="晚霞预报,朝霞预报,火烧云预报,晚霞观赏指数,朝霞观赏指数,追霞,摄影天气,日落时间,日出时间,卫星云图,云层遮挡,400公里光路,霞光预报,afterglow">
+  <meta name="description" content="Afterglow 是全球霞光观赏预报：查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地时区给出观赏指数、最佳时间和天气依据。免费、无需登录。">
+  <meta name="keywords" content="霞光预报,朝霞预报,晚霞预报,全球霞光观赏预报,日出日落,观赏指数,摄影天气,卫星云图,云层遮挡,afterglow">
   <meta name="author" content="Afterglow">
   <meta name="robots" content="index,follow">
   <link rel="canonical" href="https://sysyqy.github.io/afterglow/">
-  <title>晚霞预报 · 朝霞火烧云指数与卫星云图 | Afterglow</title>
+  <title>Afterglow · 全球霞光观赏预报</title>
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="afterglow">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:url" content="https://sysyqy.github.io/afterglow/">
-  <meta property="og:title" content="晚霞预报 · 今晚的晚霞值不值得出门？| Afterglow">
-  <meta property="og:description" content="按你的机位算 400 公里云层光路，结合卫星云图与地形遮挡，给出朝晚霞观赏指数和出门建议。">
+  <meta property="og:title" content="Afterglow · 全球霞光观赏预报">
+  <meta property="og:description" content="查看全球地点日出与日落时段的霞光观赏条件，按当地时区了解更值得留意的日期、时间和天气依据。">
   <meta property="og:image" content="https://sysyqy.github.io/afterglow/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:type" content="image/png">
-  <meta property="og:image:alt" content="Afterglow 晚霞预报：地平线上的霞光弧线与太阳微光">
+  <meta property="og:image:alt" content="Afterglow 全球霞光观赏预报：地平线上的霞光弧线与太阳微光">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="晚霞预报 · 今晚的晚霞值不值得出门？| Afterglow">
-  <meta name="twitter:description" content="按你的机位算 400 公里云层光路，给出朝晚霞观赏指数、出门建议、卫星云图与光路剖面。">
+  <meta name="twitter:title" content="Afterglow · 全球霞光观赏预报">
+  <meta name="twitter:description" content="查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地时区给出观赏指数、最佳时间与天气依据。">
   <meta name="twitter:image" content="https://sysyqy.github.io/afterglow/assets/og-image.png">
-  <meta name="twitter:image:alt" content="Afterglow 晚霞预报社交预览图">
+  <meta name="twitter:image:alt" content="Afterglow 全球霞光观赏预报社交预览图">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Afterglow 晚霞预报">
-  <meta name="application-name" content="Afterglow 晚霞预报">
+  <meta name="apple-mobile-web-app-title" content="Afterglow 霞光预报">
+  <meta name="application-name" content="Afterglow 霞光预报">
 
-  <link rel="manifest" href="manifest.webmanifest?v=202612170308">
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612170308">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612170308">
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612170308">
+  <link rel="manifest" href="manifest.webmanifest?v=202612170430">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612170430">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612170430">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612170430">
 
-  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612170308">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612170430">
 
   <link rel="preconnect" href="https://api.open-meteo.com" crossorigin>
   <link rel="preconnect" href="https://gibs.earthdata.nasa.gov" crossorigin>
-  <link rel="stylesheet" href="css/tokens.css?v=202612170308">
-  <link rel="stylesheet" href="css/tint.css?v=202612170308">
-  <link rel="stylesheet" href="css/layout.css?v=202612170308">
-  <link rel="stylesheet" href="css/components.css?v=202612170308">
-  <link rel="stylesheet" href="css/motion.css?v=202612170308">
-  <link rel="stylesheet" href="css/upgrade.css?v=202612170308">
-  <link rel="stylesheet" href="css/redesign.css?v=202612170308">
-  <link rel="stylesheet" href="css/v6.css?v=202612170308">
+  <link rel="stylesheet" href="css/tokens.css?v=202612170430">
+  <link rel="stylesheet" href="css/tint.css?v=202612170430">
+  <link rel="stylesheet" href="css/layout.css?v=202612170430">
+  <link rel="stylesheet" href="css/components.css?v=202612170430">
+  <link rel="stylesheet" href="css/motion.css?v=202612170430">
+  <link rel="stylesheet" href="css/upgrade.css?v=202612170430">
+  <link rel="stylesheet" href="css/redesign.css?v=202612170430">
+  <link rel="stylesheet" href="css/v6.css?v=202612170430">
+  <link rel="stylesheet" href="css/system.css?v=202612170430">
 
   <style>
     /* MapLibre 控件位置：右下角，与左上角搜索框零重叠 */
@@ -81,7 +82,7 @@
 </head>
 <body>
 
-  <p class="sr-only" id="site-intro">Afterglow 是一个朝霞与晚霞预报网站：根据 ECMWF 气象数据计算机位 0–400 公里云层光路，结合地形遮挡与卫星云图，给出观赏指数、最佳时间和出门建议。</p>
+  <p class="sr-only" id="site-intro">Afterglow 是全球霞光观赏预报：查看全球地点日出与日落时段的朝霞、晚霞观赏条件，了解更值得留意的日期、当地时间和天气依据。</p>
 
   <!-- 星空背景（3D 模式显示，2D 隐藏；地球外围是页面背景，不是引擎画的） -->
   <canvas id="starfield" aria-hidden="true"></canvas>
@@ -100,20 +101,20 @@
       Imagery &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>, Maxar, Earthstar Geographics
       &middot; Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors,
       <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a>
-      &middot; Globe texture NASA Blue Marble &middot; Satellite NASA GIBS
+      &middot; Satellite NASA GIBS
     </div>
   </div>
 
   <!-- 左上角：微气候胶囊 + 搜索 -->
   <div class="hud-top-left">
-    <a class="brand-bar" href="./index.html?v=202612170308" aria-label="Afterglow 朝霞晚霞预报首页">
+    <a class="brand-bar" href="./index.html?v=202612170430" aria-label="Afterglow 全球霞光观赏预报首页">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
           <path d="M4 17a8 8 0 0 1 16 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
           <circle cx="12" cy="8.2" r="2.6" fill="currentColor"/>
         </svg>
       </span>
-      <span class="brand-text"><strong>Afterglow</strong><span>朝霞 · 晚霞预报</span></span>
+      <span class="brand-text"><strong>Afterglow</strong><span>全球霞光观赏预报</span></span>
     </a>
     <div class="search">
       <svg class="search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -180,7 +181,7 @@
   </div>
 
   <!-- 信息面板（桌面右侧悬浮 / 移动底部抽屉） -->
-  <aside id="panel" class="panel glass" aria-label="晚霞预报详情">
+  <aside id="panel" class="panel glass" aria-label="霞光预报详情">
     <div id="drawer-handle" class="drawer-handle" role="slider" tabindex="0"
          aria-label="面板高度，三档：收起、半屏、全屏" aria-orientation="vertical"
          aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-valuetext="面板半屏"
@@ -370,20 +371,20 @@
   {
     "@context": "https://schema.org",
     "@type": "WebApplication",
-    "name": "Afterglow 晚霞预报",
-    "alternateName": "朝霞与晚霞物理预报",
+    "name": "Afterglow 全球霞光观赏预报",
+    "alternateName": "Sunrise & Sunset Glow Forecast",
     "url": "https://sysyqy.github.io/afterglow/",
     "applicationCategory": "WeatherApplication",
     "operatingSystem": "Web",
     "browserRequirements": "Requires JavaScript and WebGL",
-    "description": "按机位计算 400 公里球面大气光路，使用 ECMWF IFS 025 主数据源评估朝霞与晚霞观赏指数、最佳时段和出门建议，并提供卫星云图与光路剖面。",
+    "description": "查看全球地点日出与日落时段的朝霞、晚霞观赏条件。按所选地点的 IANA 时区给出 0–100 观赏指数、最佳时间和云层与光路依据，主数据源为 ECMWF IFS 025，并提供卫星云图与光路剖面。",
     "inLanguage": "zh-CN",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
     "image": "https://sysyqy.github.io/afterglow/assets/og-image.png"
   }
   </script>
-  <noscript><div style="position:fixed;inset:0;z-index:99;padding:24px;background:#10151f;color:#fff;font:16px/1.7 system-ui,sans-serif"><h1>Afterglow 朝霞晚霞预报</h1><p>按机位计算 0–400 公里云层光路，给出朝霞、晚霞观赏指数、最佳时段与出门建议。请启用 JavaScript 和 WebGL 使用交互地图。</p></div></noscript>
-  <script src="js/boot-guard.js?v=202612170308"></script>
-  <script type="module" src="js/main.js?v=202612170308"></script>
+  <noscript><div style="position:fixed;inset:0;z-index:99;padding:24px;background:#10151f;color:#fff;font:16px/1.7 system-ui,sans-serif"><h1>Afterglow 全球霞光观赏预报</h1><p>查看全球地点日出与日落时段的朝霞、晚霞观赏条件，了解更值得留意的日期、当地时间和天气依据。请启用 JavaScript 和 WebGL 使用交互地图。</p></div></noscript>
+  <script src="js/boot-guard.js?v=202612170430"></script>
+  <script type="module" src="js/main.js?v=202612170430"></script>
 </body>
 </html>

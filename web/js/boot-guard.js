@@ -28,7 +28,7 @@
   navigator.serviceWorker.addEventListener('controllerchange', reloadOnceForNewWorker);
 
   var register = function () {
-    navigator.serviceWorker.register('./sw.js?v=202612170308', { updateViaCache: 'none' })
+    navigator.serviceWorker.register('./sw.js?v=202612170430', { updateViaCache: 'none' })
       .then(function (reg) {
         if (reg && typeof reg.update === 'function') reg.update().catch(function () {});
         document.addEventListener('visibilitychange', function () {

@@ -5,8 +5,8 @@
  * Worker 不可用（老浏览器 / 模块 Worker 被拦）时退回主线程同步计算，行为不变。
  */
 
-import { computeSlots } from '../core/slotcalc.js?v=202612170308';
-import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612170308';
+import { computeSlots } from '../core/slotcalc.js?v=202612170430';
+import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612170430';
 
 export { NIGHT_TILE_SIZE };
 
@@ -23,7 +23,7 @@ function getWorker() {
   if (worker) return worker;
   if (typeof Worker === 'undefined') return null;
   try {
-    worker = new Worker(new URL('../workers/compute.worker.js?v=202612170308', import.meta.url), {
+    worker = new Worker(new URL('../workers/compute.worker.js?v=202612170430', import.meta.url), {
       type: 'module',
       name: 'afterglow-compute',
     });
@@ -70,11 +70,11 @@ function request(kind, payload) {
  * @param {string[]} [warnings]
  * @returns {Promise<{slots: Array, warnings: string[]}>}
  */
-export async function computeSlotsAsync(slotResults, utcOffsetHours, warnings = []) {
+export async function computeSlotsAsync(slotResults, utcOffsetHours, warnings = [], timeZone = null) {
   try {
-    return await request('slots', { slotResults, utcOffsetHours, warnings });
+    return await request('slots', { slotResults, utcOffsetHours, warnings, timeZone });
   } catch {
-    return computeSlots(slotResults, utcOffsetHours, warnings);
+    return computeSlots(slotResults, utcOffsetHours, warnings, timeZone);
   }
 }
 

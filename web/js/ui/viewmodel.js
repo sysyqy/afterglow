@@ -6,8 +6,8 @@
  * 正常由 workers/compute.worker.js 执行；这里保留同步构建作为回退与测试入口。
  */
 
-import { computeSlotView, tzLabel } from '../core/slotcalc.js?v=202612170308';
-import { SLOTS } from '../services/slots.js?v=202612170308';
+import { computeSlotView, tzLabel } from '../core/slotcalc.js?v=202612170430';
+import { SLOTS } from '../services/slots.js?v=202612170430';
 
 /**
  * 组装完整 ViewModel（同步回退路径）。
@@ -24,12 +24,12 @@ import { SLOTS } from '../services/slots.js?v=202612170308';
  * @returns {Object} ViewModel
  */
 export function buildViewModel({
-  name, latitude, longitude, utcOffsetHours, elevationM,
+  name, latitude, longitude, utcOffsetHours, timeZone = null, elevationM,
   slotResults, warnings, now,
 }) {
   const warns = [...(warnings || [])];
   const slots = slotResults.map((r) => {
-    const s = computeSlotView(r.slot, r.site, r.sunPosition, utcOffsetHours, warns);
+    const s = computeSlotView(r.slot, r.site, r.sunPosition, utcOffsetHours, warns, timeZone);
     if (r.site?.warnings?.length) warns.push(...r.site.warnings);
     return s;
   });
@@ -45,7 +45,8 @@ export function buildViewModel({
     coordsLabel: `${Math.abs(latitude).toFixed(3)}°${latitude >= 0 ? 'N' : 'S'}, `
       + `${Math.abs(longitude).toFixed(3)}°${longitude >= 0 ? 'E' : 'W'}`,
     utcOffsetHours,
-    tzLabel: tzLabel(utcOffsetHours),
+    timeZone,
+    tzLabel: tzLabel(utcOffsetHours, timeZone, now),
     elevationM,
     climate,
     slots,
@@ -60,7 +61,7 @@ export function buildViewModel({
  * 用 Worker 返回的四时段结果 + 元数据拼出完整 ViewModel。
  */
 export function assembleViewModel({
-  name, latitude, longitude, utcOffsetHours, elevationM,
+  name, latitude, longitude, utcOffsetHours, timeZone = null, elevationM,
   slotResults, slots, warnings, now,
 }) {
   const firstOk = (slotResults || []).find((r) => r.site);
@@ -72,7 +73,8 @@ export function assembleViewModel({
     coordsLabel: `${Math.abs(latitude).toFixed(3)}°${latitude >= 0 ? 'N' : 'S'}, `
       + `${Math.abs(longitude).toFixed(3)}°${longitude >= 0 ? 'E' : 'W'}`,
     utcOffsetHours,
-    tzLabel: tzLabel(utcOffsetHours),
+    timeZone,
+    tzLabel: tzLabel(utcOffsetHours, timeZone, now),
     elevationM,
     climate,
     // Worker 经 postMessage 返回后 Date 会被结构化克隆/序列化成字符串；

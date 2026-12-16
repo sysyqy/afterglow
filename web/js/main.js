@@ -13,20 +13,20 @@
  * 若随后定位成功再无缝切换到「我的位置」。
  */
 
-import { solarPosition } from './core/astro.js?v=202612170308';
-import { createMapController } from './map/controller.js?v=202612170308';
-import { createStarfield } from './map/starfield.js?v=202612170308';
-import { createMeteors } from './map/meteor.js?v=202612170308';
-import { computeSlotsAsync } from './services/compute-client.js?v=202612170308';
-import { reverseGeocode, bindSearch, prefetchSite, takePrefetch, cleanPlaceName } from './services/geocoding.js?v=202612170308';
-import { createSatelliteLayer } from './services/satellite.js?v=202612170308';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612170308';
-import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612170308';
-import { createTheme } from './state/theme.js?v=202612170308';
-import { createSettings } from './state/settings.js?v=202612170308';
-import { createFavorites } from './state/favorites.js?v=202612170308';
-import { createRenderer } from './ui/renderer.js?v=202612170308';
-import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612170308';
+import { solarPosition } from './core/astro.js?v=202612170430';
+import { createMapController } from './map/controller.js?v=202612170430';
+import { createStarfield } from './map/starfield.js?v=202612170430';
+import { createMeteors } from './map/meteor.js?v=202612170430';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612170430';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch, cleanPlaceName } from './services/geocoding.js?v=202612170430';
+import { createSatelliteLayer } from './services/satellite.js?v=202612170430';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612170430';
+import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612170430';
+import { createTheme } from './state/theme.js?v=202612170430';
+import { createSettings } from './state/settings.js?v=202612170430';
+import { createFavorites } from './state/favorites.js?v=202612170430';
+import { createRenderer } from './ui/renderer.js?v=202612170430';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612170430';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -152,6 +152,7 @@ function main() {
       if (mapCtrl && Number.isFinite(ms)) {
         timeMode = 'scrub';
         mapCtrl.setTime(new Date(ms));
+        starfield?.setTime?.(new Date(ms));
         if (vm && Number.isFinite(azimuthDeg)) {
           mapCtrl.setRay(vm.latitude, vm.longitude, azimuthDeg);
         }
@@ -232,6 +233,7 @@ function main() {
 
   meteor = createMeteors(document.getElementById('meteor-layer'), {
     enabled: settings.get('meteors') !== false,
+    surface: theme.getSurface(),
   });
 
   /** 3D 模式（zoom < 9.6）显示深空、太阳、银河与流星；深空不随浅色/深色主题切换。 */
@@ -240,7 +242,7 @@ function main() {
     const is3D = mapCtrl.zoom() < 9.6;
     starfield.setVisible(is3D);
     if (is3D) starfield.update();
-    meteor?.setSurface('dark');
+    meteor?.setSurface(theme.getSurface());
     meteor?.setVisible(is3D);
   }
   /** 地图一帧可能连续触发 move/zoom/rotate 多个事件，合并到 rAF 里只画一次，拖拽更顺。 */
@@ -364,7 +366,10 @@ function main() {
     syncUrl();
     const slot = vm.slots.find((s) => s.key === key);
     if (slot && !slot.empty) {
-      if (slot.when instanceof Date) mapCtrl.setTime(slot.when);
+      if (slot.when instanceof Date) {
+        mapCtrl.setTime(slot.when);
+        starfield?.setTime?.(slot.when);
+      }
       mapCtrl.setRay(vm.latitude, vm.longitude, slot.azimuthDeg);
     } else {
       mapCtrl.clearRay();
@@ -466,7 +471,7 @@ function main() {
       const now = new Date();
       // 新数据层：一次 fetchSiteBundle 拿全（含时区），四个时段共用一份数据包，
       // 每个时段按自己的方位角和时刻 deriveSite。不再需要探针。
-      const { slots: slotResults, bundle, utcOffsetHours } = await fetchAllSlots({
+      const { slots: slotResults, bundle, utcOffsetHours, timezone } = await fetchAllSlots({
         latitude: lat,
         longitude: lon,
         now,
@@ -480,9 +485,10 @@ function main() {
         latitude: lat,
         longitude: lon,
         utcOffsetHours,
+        timeZone: timezone,
         elevationM: bundle?.site?.elevation ?? 0,
         slotResults,
-        ...(await computeSlotsAsync(slotResults, utcOffsetHours)),
+        ...(await computeSlotsAsync(slotResults, utcOffsetHours, [], timezone)),
         now,
       });
       if (my !== token) return;
@@ -505,6 +511,7 @@ function main() {
         scrubElev = null;
         ui.render(vm, slotKey);
         mapCtrl.setTime(now);
+        starfield?.setTime?.(now);
         refreshSky(false);
         syncUrl();
       }
@@ -513,12 +520,12 @@ function main() {
         reverseGeocode(lat, lon, { signal }).then((rev) => {
           if (my !== token || !rev?.name || !vm) return;
           vm.name = rev.name;
-          try { document.title = `${vm.name} · 朝霞晚霞预报 | Afterglow`; } catch { /* 忽略 */ }
+          try { document.title = `${vm.name} · 全球霞光观赏预报 | Afterglow`; } catch { /* 忽略 */ }
           ui.render(vm, slotKey);
         }).catch(() => {});
       }
       try {
-        document.title = `${vm.name} · 朝霞晚霞预报 | Afterglow`;
+        document.title = `${vm.name} · 全球霞光观赏预报 | Afterglow`;
       } catch { /* 忽略 */ }
       favorites.updateScores(vm);
       ui.refreshFavorites();
@@ -536,17 +543,23 @@ function main() {
       const applyRebuilt = async (freshBundle, toastMsg = '') => {
         if (my !== token || !vm) return;
         const fresh = deriveAllSlots(freshBundle, lat, lon, now);
-        const parts = await computeSlotsAsync(fresh, utcOffsetHours);
+        const freshZone = typeof freshBundle?.timezone === 'string' ? freshBundle.timezone : timezone;
+        const parts = await computeSlotsAsync(fresh, utcOffsetHours, [], freshZone);
         if (my !== token || !vm) return;
         const rebuilt = assembleViewModel({
           name: vm.name || name, latitude: lat, longitude: lon, utcOffsetHours,
+          timeZone: freshZone,
           elevationM: freshBundle?.site?.elevation ?? 0,
           slotResults: fresh, ...parts, now,
         });
         vm = rebuilt;
         ui.render(vm, slotKey);
         refreshSky(timeMode !== 'now');
-        if (timeMode === 'now') mapCtrl.setTime(new Date());
+        if (timeMode === 'now') {
+          const nowFresh = new Date();
+          mapCtrl.setTime(nowFresh);
+          starfield?.setTime?.(nowFresh);
+        }
         const curSlot = vm.slots.find((s) => s.key === slotKey);
         if (curSlot && !curSlot.empty) mapCtrl.setRay(lat, lon, curSlot.azimuthDeg);
         favorites.updateScores(vm);
@@ -911,6 +924,7 @@ function main() {
     if (p0 && Number.isFinite(p0.elevation)) {
       theme.setSun(p0.elevation, p0.azimuth, true);
       mapCtrl.setTime(new Date());
+      starfield?.setTime?.(new Date());
       mapCtrl.setSurface(theme.getSurface());
     }
   } catch { /* 忽略，等真实数据回来后校正 */ }

@@ -14,7 +14,7 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, rayHeightKm, litCloudBaseHeight,
-} from '../core/raymarch.js?v=202612170308';
+} from '../core/raymarch.js?v=202612170430';
 
 /** 站点署名默认值。 */
 export const DEFAULT_AUTHOR = 'Afterglow · sysyqy.github.io/afterglow';
@@ -166,10 +166,10 @@ function fmtClock(hhmm, settings) {
 export function buildPlainText(vm, slot, settings) {
   const t = (v) => fmtClock(v, settings);
   const lines = [];
-  lines.push(`【afterglow 朝晚霞预报】${vm.name}`);
+  lines.push(`【Afterglow 全球霞光观赏预报】${vm.name}`);
   lines.push(`${vm.coordsLabel} · ${vm.tzLabel}`);
   lines.push(`${slot.label} · ${slot.dateLabel} ${t(slot.whenLocal)}`);
-  lines.push(`综合评分 ${slot.score == null ? '—' : slot.score.toFixed(0)} / 100`);
+  lines.push(`观赏指数 ${slot.score == null ? '—' : slot.score.toFixed(0)} / 100（模型估算）`);
   lines.push(`结论：${slot.verdict || '—'}`);
   if (slot.azimuthZh || Number.isFinite(slot.azimuthDeg)) {
     lines.push(`太阳方位 ${slot.azimuthZh || ''} ${Number.isFinite(slot.azimuthDeg) ? slot.azimuthDeg.toFixed(0) + '°' : ''}`.trim());
@@ -591,7 +591,7 @@ function renderMagazine(ctx, vm, slot, opts) {
   ctx.fillStyle = 'rgba(255,255,255,0.62)';
   ctx.font = `400 24px ${FONT_SANS}`;
   ctx.textAlign = 'right';
-  ctx.fillText('朝霞与晚霞预报', W - M, 122);
+  ctx.fillText('全球霞光观赏预报', W - M, 122);
 
   // 大标题（地名）
   let y = 420;
@@ -870,7 +870,7 @@ function renderCinema(ctx, vm, slot, opts) {
   ctx.fillText('afterglow', M + 50, 134);
   ctx.fillStyle = 'rgba(255,255,255,0.62)';
   ctx.font = `400 22px ${FONT_SANS}`;
-  ctx.fillText('朝霞与晚霞预报', M + 206, 134);
+  ctx.fillText('全球霞光观赏预报', M + 206, 134);
 
   let y = 300;
   ctx.fillStyle = '#FFFFFF';

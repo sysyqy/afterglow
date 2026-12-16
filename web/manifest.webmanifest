@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Afterglow 晚霞预报 · 朝霞与火烧云",
+  "name": "Afterglow · 全球霞光观赏预报",
   "short_name": "Afterglow",
-  "description": "用 ECMWF 气象数据和 400 公里云层光路，计算你所在机位的晚霞、朝霞观赏指数；结合卫星云图与地形遮挡，告诉你今晚值不值得出门。",
+  "description": "查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地时区给出观赏指数、最佳时间与天气依据。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./",
@@ -49,9 +49,9 @@
   ],
   "shortcuts": [
     {
-      "name": "今朝朝霞",
-      "short_name": "今朝",
-      "description": "查看今天日出的朝霞预报",
+      "name": "今天朝霞",
+      "short_name": "朝霞",
+      "description": "查看所选地点今天的朝霞条件",
       "url": "./?slot=todaySunrise",
       "icons": [
         {
@@ -62,9 +62,9 @@
       ]
     },
     {
-      "name": "今晚晚霞",
-      "short_name": "今晚",
-      "description": "查看今天日落的晚霞预报",
+      "name": "今天晚霞",
+      "short_name": "晚霞",
+      "description": "查看所选地点今天的晚霞条件",
       "url": "./?slot=todaySunset",
       "icons": [
         {
@@ -75,9 +75,9 @@
       ]
     },
     {
-      "name": "明晚晚霞",
-      "short_name": "明晚",
-      "description": "查看明天日落的晚霞预报",
+      "name": "明天晚霞",
+      "short_name": "明天",
+      "description": "查看所选地点明天的晚霞条件",
       "url": "./?slot=tomorrowSunset",
       "icons": [
         {

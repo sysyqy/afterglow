@@ -14,6 +14,8 @@
  * 零构建依赖：浏览器直接 `<script type="module">` 即可运行。
  */
 
+import { isValidTimeZone, zonedDayRangeUtc } from './siteTime.js?v=202612170430';
+
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
 
@@ -215,11 +217,21 @@ function findCrossing(start, end, threshold, lat, lon, rising, tolSec = 1) {
  * @param {number} lon
  * @param {number} utcOffsetHours 当地相对 UTC 的偏移（小时）
  */
-export function solarEvents(localDate, lat, lon, utcOffsetHours = 0) {
-  const midnight = Date.UTC(localDate.getUTCFullYear(), localDate.getUTCMonth(),
-    localDate.getUTCDate());
-  const start = new Date(midnight - utcOffsetHours * 3600e3);
-  const end = new Date(start.getTime() + 86400e3);
+export function solarEvents(localDate, lat, lon, utcOffsetHours = 0, timeZone = null) {
+  const y = localDate.getUTCFullYear();
+  const m = localDate.getUTCMonth() + 1;
+  const d = localDate.getUTCDate();
+  const midnight = Date.UTC(y, m - 1, d);
+  let start;
+  let end;
+  if (isValidTimeZone(timeZone)) {
+    const range = zonedDayRangeUtc(y, m, d, timeZone);
+    start = range.start;
+    end = range.end;
+  } else {
+    start = new Date(midnight - utcOffsetHours * 3600e3);
+    end = new Date(start.getTime() + 86400e3);
+  }
   const find = (th, rising) => findCrossing(start, end, th, lat, lon, rising);
 
   let minE = 1e9;

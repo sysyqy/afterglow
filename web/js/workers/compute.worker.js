@@ -4,15 +4,15 @@
  * - kind='night'：64×64 昼夜明暗瓦片像素。
  */
 
-import { computeSlots } from '../core/slotcalc.js?v=202612170308';
-import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612170308';
+import { computeSlots } from '../core/slotcalc.js?v=202612170430';
+import { nightTileRGBA, NIGHT_TILE_SIZE } from '../core/nighttile.js?v=202612170430';
 
 self.onmessage = (event) => {
   const { id, kind, payload } = event.data || {};
   try {
     if (kind === 'slots') {
-      const { slotResults, utcOffsetHours, warnings } = payload || {};
-      const parts = computeSlots(slotResults || [], utcOffsetHours, warnings || []);
+      const { slotResults, utcOffsetHours, warnings, timeZone } = payload || {};
+      const parts = computeSlots(slotResults || [], utcOffsetHours, warnings || [], timeZone || null);
       self.postMessage({ id, ok: true, result: parts });
       return;
     }

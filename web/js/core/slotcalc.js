@@ -5,38 +5,31 @@
  * Worker 不可用时的同步回退，两条路共用这一份实现保证数值一致。
  */
 
-import { solarPosition } from './astro.js?v=202612170308';
-import { cloudLightColor, rgbToHex } from './optics.js?v=202612170308';
-import { buildTimeline, raymarchScore, summarizeTimeline } from './raymarch.js?v=202612170308';
+import { solarPosition } from './astro.js?v=202612170430';
+import { formatClock, formatDateLabel, offsetLabel } from './siteTime.js?v=202612170430';
+import { cloudLightColor, rgbToHex } from './optics.js?v=202612170430';
+import { buildTimeline, raymarchScore, summarizeTimeline } from './raymarch.js?v=202612170430';
 import {
   buildAssessment, modelOutcome, sunriseAdvanceMinutes,
-} from './scoring.js?v=202612170308';
-import { compass16, compassZh } from './compass.js?v=202612170308';
+} from './scoring.js?v=202612170430';
+import { compass16, compassZh } from './compass.js?v=202612170430';
 import {
   PRIMARY_MODEL, MODEL_LABELS, raymarchForModel,
-} from '../services/weather.js?v=202612170308';
+} from '../services/weather.js?v=202612170430';
 
-/** 本地时区偏移 → 时区标签。 */
-export function tzLabel(utcOffsetHours) {
-  const sign = utcOffsetHours >= 0 ? '+' : '−';
-  const abs = Math.abs(utcOffsetHours);
-  const h = Math.floor(abs);
-  const m = Math.round((abs - h) * 60);
-  return m === 0 ? `UTC${sign}${h}` : `UTC${sign}${h}:${String(m).padStart(2, '0')}`;
+/** 当地时区偏移 → 时区标签（有 IANA 时区时按其真实偏移显示）。 */
+export function tzLabel(utcOffsetHours, timeZone = null, date = new Date()) {
+  return offsetLabel(timeZone, utcOffsetHours, date);
 }
 
-/** 本地时刻 → HH:MM。 */
-function hhmm(date, utcOffsetHours) {
-  const local = new Date(date.getTime() + utcOffsetHours * 3600e3);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}`;
+/** 当地时刻 → HH:MM。 */
+function hhmm(date, utcOffsetHours, timeZone = null) {
+  return formatClock(date, timeZone, utcOffsetHours);
 }
 
-/** 本地日期 → M月D日 周X。 */
-function zhDate(date, utcOffsetHours) {
-  const local = new Date(date.getTime() + utcOffsetHours * 3600e3);
-  const days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  return `${local.getUTCMonth() + 1}月${local.getUTCDate()}日 ${days[local.getUTCDay()]}`;
+/** 当地日期 → M月D日 周X。 */
+function zhDate(date, utcOffsetHours, timeZone = null) {
+  return formatDateLabel(date, timeZone, utcOffsetHours);
 }
 
 /**
@@ -48,7 +41,7 @@ function zhDate(date, utcOffsetHours) {
  * @param {number} tz 当地时区偏移（小时）
  * @param {string[]} warnings 收集警告（原地追加）
  */
-export function computeSlotView(slot, site, sunPosition, tz, warnings) {
+export function computeSlotView(slot, site, sunPosition, tz, warnings, timeZone = null) {
   if (slot.empty) {
     return { ...slot, empty: true, reason: slot.reason };
   }
@@ -103,7 +96,7 @@ export function computeSlotView(slot, site, sunPosition, tz, warnings) {
   const primary = site.modelPoints?.[model] ? model : null;
   if (primary) {
     try {
-      timeline = buildTimelineFor(site, primary, when, tz, slot.kind);
+      timeline = buildTimelineFor(site, primary, when, tz, timeZone, slot.kind);
       summary = summarizeSafe(timeline);
     } catch (err) {
       warnings.push(`${slot.label} 时间轴推演失败：${err.message || err}`);
@@ -121,7 +114,7 @@ export function computeSlotView(slot, site, sunPosition, tz, warnings) {
     { name: '天文暮', at: ev.astronomicalDusk },
   ].filter((m) => m.at).map((m) => ({
     name: m.name,
-    time: hhmm(m.at, tz),
+    time: hhmm(m.at, tz, timeZone),
     atMs: m.at.getTime(),
   })).sort((a, b) => a.atMs - b.atMs);
 
@@ -130,8 +123,8 @@ export function computeSlotView(slot, site, sunPosition, tz, warnings) {
     empty: false,
     isPast: slot.isPast,
     when,
-    whenLocal: hhmm(when, tz),
-    dateLabel: zhDate(when, tz),
+    whenLocal: hhmm(when, tz, timeZone),
+    dateLabel: zhDate(when, tz, timeZone),
     azimuthDeg: pos.azimuth,
     azimuthCompass: compass16(pos.azimuth),
     azimuthZh: compassZh(pos.azimuth),
@@ -204,12 +197,13 @@ function opticsGlowHex(site, sunElevDeg, kind) {
 }
 
 /** 调 raymarch 的 buildTimeline（统一传参，含必须给的 solarPositionFn）。 */
-function buildTimelineFor(site, model, when, tz, kind) {
+function buildTimelineFor(site, model, when, tz, timeZone, kind) {
   return buildTimeline({
     eventTime: when,
     latitude: site.latitude,
     longitude: site.longitude,
     utcOffsetHours: tz,
+    timeZone,
     points: site.modelPoints[model],
     horizonAlphaDeg: site.horizonDeg,
     aod550: site.aod,
@@ -236,10 +230,10 @@ function summarizeSafe(timeline) {
  *
  * @returns {{slots: Array, warnings: string[]}}
  */
-export function computeSlots(slotResults, utcOffsetHours, warnings = []) {
+export function computeSlots(slotResults, utcOffsetHours, warnings = [], timeZone = null) {
   const warns = [...(warnings || [])];
   const slots = slotResults.map((r) => {
-    const s = computeSlotView(r.slot, r.site, r.sunPosition, utcOffsetHours, warns);
+    const s = computeSlotView(r.slot, r.site, r.sunPosition, utcOffsetHours, warns, timeZone);
     if (r.site?.warnings?.length) warns.push(...r.site.warnings);
     return s;
   });

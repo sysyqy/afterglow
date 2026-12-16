@@ -1,0 +1,34 @@
+# 产品文案审校记录（2026-12-17 V3 整改）
+
+统一口径：主名称 `Afterglow`；中文定位 `全球霞光观赏预报`；副标题 `查看全球地点日出与日落时段的霞光观赏条件。`；英文 `Sunrise & Sunset Glow Forecast`。日出时段称`朝霞`，日落时段称`晚霞`，`霞光`为上位概念；`火烧云`只指鲜艳红橙色云霞表现，不作为所有霞光同义词，观赏指数不冒充火烧云发生概率。
+
+## 逐项修改
+
+| 位置 / 字段 | 旧文案 | 新文案 | 理由 | 核验 |
+|---|---|---|---|---|
+| `README.md` 标题与开头 | `Afterglow 朝霞晚霞预报`；`今天早上、今晚、明早、明晚四次…` | `Afterglow 全球霞光观赏预报`；先说明查看全球地点朝霞/晚霞观赏条件，再列用户得到什么 | 旧版把“今晚”和 400 km 光路放在第一屏，用户看不懂产品用途；按 V3 15.7 重排为产品→收益→用法→数据限制→高级技术 | 人工通读；`grep` 无旧词 |
+| `README.md` 第三方 / 限制 | 仍列 `NASA GIBS (Blue Marble)`、三源/旧缓存表述 | 改为 Esri World Imagery / World Terrain Base / World Dark Gray Base、OpenFreeMap；明确 IANA 时区、缓存 v4、启发式指数不是概率 | 与当前 `controller.js` 与 `weather.js` 实现一致 | 对照 `web/js/map/controller.js`、`web/js/services/weather.js`；2026-12-17 终审移除 CARTO 残留 |
+| `web/index.html` `<title>` | `晚霞预报 · 朝霞火烧云指数与卫星云图 \| Afterglow` | `Afterglow · 全球霞光观赏预报` | 旧标题把“晚霞预报/火烧云指数”写死且含夸大含义 | Playwright core 读取 `document.title`；线上复核 |
+| `web/index.html` meta description | `今晚的晚霞、朝霞观赏指数…` | `Afterglow 是全球霞光观赏预报：查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地时区给出观赏指数、最佳时间和天气依据。免费、无需登录。` | 去掉写死“今晚”；补充当地时区与免费口径 | 文件检索；core 无残留断言 |
+| `web/index.html` OG title/description | `今晚的晚霞值不值得出门？…` | `Afterglow · 全球霞光观赏预报` / `查看全球地点日出与日落时段的霞光观赏条件，按当地时区了解更值得留意的日期、时间和天气依据。` | 分享卡片不再把“今晚”写死；不暗示保证看到晚霞 | 文件检索；`og_check` 渲染检查 |
+| `web/index.html` Twitter title/description | 旧分享标题 | `Afterglow · 全球霞光观赏预报` / `查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地时区给出观赏指数、最佳时间与天气依据。` | 与 OG、页面标题统一 | 文件检索 |
+| `web/index.html` JSON-LD | `alternateName`: `朝霞与晚霞物理预报`；描述含旧口径 | `alternateName`: `Sunrise & Sunset Glow Forecast`；描述写明 IANA 时区、0–100 观赏指数、ECMWF IFS 025 主源 | “物理预报”暗示确定性；统一英文副标题与数据口径 | 文件检索 |
+| `web/manifest.webmanifest` name / short_name / description | `Afterglow 晚霞预报 · 朝霞与火烧云`；`今晚值不值得出门…` | `Afterglow · 全球霞光观赏预报`；`Afterglow`；`查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地时区给出观赏指数、最佳时间与天气依据。` | PWA 安装名与描述不再固化“今晚/火烧云” | 文件检索；core 启动 manifest 无报错 |
+| `web/manifest.webmanifest` shortcuts | `今晚晚霞` | `今天朝霞` / `今天晚霞` / `明天晚霞`，描述均为“查看所选地点今天/明天的朝霞/晚霞条件” | PWA 快捷入口按所选地点当地日期动态显示，不写死今晚 | 文件检索 |
+| `web/js/services/slots.js` 四时段标签 | 写死 `今早朝霞 / 今晚晚霞 / 明早朝霞 / 明晚晚霞` | 按地点 IANA 时区当日日期动态生成 `今天清晨 · 朝霞`、`今天傍晚 · 晚霞`、`明天清晨 · 朝霞`、`明天傍晚 · 晚霞`；已过去追加 `已结束` | 旧标签无法处理跨时区/跨日/DST，且“今晚”不适用于上午查看；新增 `unit_timezone.mjs` 12 项断言 | `node tests/unit_timezone.mjs` 12/12；core 首屏断言四时段 |
+| `web/js/services/slots.js` / `viewmodel.js` | 已结束与未来状态未区分或仅靠时间推断 | `isPast = when <= now`，标签追加 `已结束`，数据卡显示当地时区 `UTC+8 · Asia/Shanghai` | 避免已过去的时段仍称即将发生 | `unit_timezone.mjs` 已结束/upcoming、东京 vs 檀香山、跨年、极昼极夜用例 |
+| `web/index.html` 数据卡与设置说明 | 三模型/火烧云概率口径；`日月标记` 说明含混 | 主数据源 ECMWF、备用 GFS 整包切换；`外观模式`、`日月标记` 说明区分地图直射点符号与天空太阳本体 | 与单主源实现、太阳/直射点拆分一致 | Playwright core 设置标签断言；`sun.mjs` 直射点文案断言 |
+| `web/js/core/scoring.js` 结论与诊断 | `晴空微霞，没有火烧云`；`今天没有火烧云但有干净的粉紫天际线`；三模型分歧话术 | `晴空微霞，缺少成片的受光云层`；`霞光以干净的粉紫天际线为主`；`预报数据分歧较大` | 模型只能判断观赏条件，不能断言“没有火烧云”；清理旧多模型宣传残留 | `unit_assessment.mjs` 9/9 通过 |
+| `web/js/ui/poster-export.js` 纯文本导出 | `综合评分 X / 100` | `观赏指数 X / 100（模型估算）` | 与卡片、JSON 统一称“观赏指数”，强调模型估算 | core 导出复制纯文本断言；`grep 综合评分` 无残留 |
+| `web/assets/og-image.png` + `scripts/make_og_image.py` | `晚霞预报`、`400 KM 光路 · ECMWF / ICON / GFS 独立评分`、`今晚的晚霞值不值得出门？…` | `全球霞光观赏预报`、`ECMWF 主数据源 · 朝霞与晚霞观赏条件`、`查看全球地点日出与日落时段的霞光观赏条件`；底部 `Esri · OpenFreeMap · Open-Meteo` | 社交预览图与页面元数据一致；去掉已废弃三模型和写死今晚 | 重新运行脚本生成 1200×630 PNG 并查看成品 |
+| `docs/algorithm.md` | `isClear` 表格写“没有火烧云”；缓存 key `afterglow.site-cache.v3`；旧三模型对比句 | 改为“缺少成片的受光云层”；缓存 key `afterglow.site-cache.v4`（带 IANA 时区）；说明多模型只保留在离线研究代码 | 与代码实现同步 | 文件检索；`weather.js` 缓存键核对 |
+| `pyproject.toml` description | `朝霞晚霞预报引擎：多数据中心数值预报…` | `Afterglow 全球霞光观赏预报：结合数值预报、光路几何与地形遮挡的朝霞/晚霞观赏条件引擎` | 与产品定位一致 | 文件检索 |
+| `tests/package.json` description | `Afterglow 朝霞晚霞预报…` | `Afterglow 全球霞光观赏预报…` | 统一测试包描述 | 文件检索 |
+
+## 全仓残留检查
+
+在 `web/`（排除第三方 `vendor/`）、`README.md`、`docs/`、`scripts/`、`pyproject.toml`、`tests/package.json` 搜索 `今晚|今早|明早|明晚|物理预报|火烧云指数|晚霞预报|三模型宣传`：
+
+- 用户可见文案与元数据：未发现写死“今晚/今早/明早/明晚/物理预报/火烧云指数/晚霞预报”。
+- 剩余命中仅为：内部历史说明与旧 Python 研究代码里的“三模型”术语（`src/afterglow/`、`docs/algorithm.md` 说明旧实现仅离线保留）、`web/js/map/meteor.js` 里的“低概率”注释、`scoring.js` 注释中的“不是统计概率”。这些不属于对外宣传，未改动代码内部标识。
+- GitHub 仓库 About 需在推送后用 `gh` 更新，见 `TEST_REPORT.md` 交付核对。

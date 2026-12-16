@@ -407,7 +407,7 @@ rgb = c·k
 | 条件 | 结论 |
 |---|---|
 | `score === null` | 数据不足，无法判断 |
-| `isClear` | 晴空微霞，没有火烧云 |
+| `isClear` | 晴空微霞，缺少成片的受光云层 |
 | `score ≥ 75` | 值得蹲守，云和光都配合 |
 | `score ≥ 55` | 值得去看看 |
 | `score ≥ 35 && blocked` | 云层挡了一部分，有缝隙可以碰碰运气 |
@@ -451,7 +451,7 @@ rgb = c·k
 
 ### 5.1 请求
 
-单个站点先只请求主源 ECMWF（观测点 1 次 + 光路远点 1 次），再并行请求地形与 AOD；主源失败才额外发起 GFS 的 2 次请求。相比旧版三模型并发 6 个预报请求，首屏请求数减半。
+单个站点先只请求主源 ECMWF（观测点 1 次 + 光路远点 1 次），再并行请求地形与 AOD；主源失败才额外发起 GFS 的 2 次请求。旧版多模型并发 6 个预报请求的实现只保留在离线研究代码中，网页首屏不再调用。
 
 | 请求 | 端点 | 数量 | 关键参数 |
 |---|---|---|---|
@@ -460,7 +460,7 @@ rgb = c·k
 | 地形 | `api.open-meteo.com/v1/elevation` | 1 | 观测点 + 2 个方位 × 11 个地形点 = 23 个坐标（Copernicus DEM GLO-90，约 90 m） |
 | AOD | `air-quality-api.open-meteo.com/v1/air-quality` | 1 | `timezone=GMT`, `forecast_days=3`, `aerosol_optical_depth,pm2_5,european_aqi,us_aqi`（CAMS 全球约 0.4° / 45 km） |
 
-超时：普通 10 s，单源预报 7 s，AOD 最长 5 s，Capabilities 25 s，Nominatim 3.5 s，Photon 5 s；429 退避 1.5 s 重试一次。主源失败后独立请求备用源，两源都失败才抛错，错误文案写“主数据源 ECMWF 与备用 GFS 都没有返回可用数据”。`AOD_FIRST_PAINT_MS = 1200`，AOD 未返回时先按典型值 0.15 出分并标 `aodPending`，到位后通过 `applyRebuilt()` 静默重算并 toast 提示。缓存 TTL 20 分钟，SWR 最长旧缓存 24 小时，localStorage 最多 5 条，key `afterglow.site-cache.v3`；命中旧缓存时返回 `refreshPromise`，界面在后台拉取新数据后自动替换。手动刷新通过 `loadSite({ soft: true, force: true })` 跳过缓存并保留当前面板，失败时保留旧结果并提示。
+超时：普通 10 s，单源预报 7 s，AOD 最长 5 s，Capabilities 25 s，Nominatim 3.5 s，Photon 5 s；429 退避 1.5 s 重试一次。主源失败后独立请求备用源，两源都失败才抛错，错误文案写“主数据源 ECMWF 与备用 GFS 都没有返回可用数据”。`AOD_FIRST_PAINT_MS = 1200`，AOD 未返回时先按典型值 0.15 出分并标 `aodPending`，到位后通过 `applyRebuilt()` 静默重算并 toast 提示。缓存 TTL 20 分钟，SWR 最长旧缓存 24 小时，localStorage 最多 5 条，key `afterglow.site-cache.v4`（bundle 带 IANA 时区 `timezone` 与 `utcOffsetHours`）；命中旧缓存时返回 `refreshPromise`，界面在后台拉取新数据后自动替换。手动刷新通过 `loadSite({ soft: true, force: true })` 跳过缓存并保留当前面板，失败时保留旧结果并提示。
 
 ### 5.2 时区索引
 

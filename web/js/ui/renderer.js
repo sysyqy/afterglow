@@ -5,16 +5,17 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS } from '../state/theme.js?v=202612170308';
+import { MODE_LABELS } from '../state/theme.js?v=202612170430';
 import {
   BASE_STYLES, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
-} from '../state/settings.js?v=202612170308';
-import { solarPosition } from '../core/astro.js?v=202612170308';
-import { createProfileCanvas } from './profile-canvas.js?v=202612170308';
+} from '../state/settings.js?v=202612170430';
+import { solarPosition } from '../core/astro.js?v=202612170430';
+import { createProfileCanvas } from './profile-canvas.js?v=202612170430';
 import {
   DEFAULT_AUTHOR, TEMPLATES, buildExportJson, buildPlainText, downloadBlob, renderPoster, renderPosterBlob,
-} from './poster-export.js?v=202612170308';
-import { SLOTS } from './viewmodel.js?v=202612170308';
+} from './poster-export.js?v=202612170430';
+import { SLOTS } from './viewmodel.js?v=202612170430';
+import { formatClock as formatZoneClock } from '../core/siteTime.js?v=202612170430';
 
 const $ = (id) => document.getElementById(id);
 
@@ -47,13 +48,9 @@ function aqiLevel(v) {
   return { text: '严重污染', cls: 'bad' };
 }
 
-/** 按 UTC 偏移把 Date 格式化成 HH:mm（不依赖浏览器时区）。 */
-function fmtLocalHHMM(date, utcOffsetHours) {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
-  const tz = Number.isFinite(utcOffsetHours) ? utcOffsetHours : 0;
-  const d = new Date(date.getTime() + tz * 3600e3);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+/** 按地点 IANA 时区把 Date 格式化成 HH:mm；时区无效时退回固定 UTC 偏移。 */
+function fmtLocalHHMM(date, utcOffsetHours, timeZone = null) {
+  return formatZoneClock(date, timeZone, Number.isFinite(utcOffsetHours) ? utcOffsetHours : 0);
 }
 
 /** 数据可信度 → 文案（按数据完整性/时效计算，不是统计概率）。 */
@@ -228,15 +225,16 @@ export function createRenderer({
       // 第 6.3 节：0 分给明确文案，不是一个灰条
       const score = s.empty ? '—' : (s.score == null ? '—' : (isZero ? '别出门' : s.score.toFixed(0)));
       const when = s.empty ? '无事件' : s.whenLocal;
-      // 卡片上必须写清「今/明」：用户反馈「别出门，红光被挡死了」不知道说的是今早还是明早。
-      const dayTag = s.key.startsWith('tomorrow') ? '明' : '今';
-      const kindTag = s.kind === 'sunrise' ? '朝' : '晚';
+      const dayTag = s.dayLabel || (s.key.startsWith('tomorrow') ? '明天' : '今天');
+      const kindTag = s.kindLabel || (s.kind === 'sunrise' ? '朝霞' : '晚霞');
+      const past = !s.empty && !!s.isPast;
       return `
-        <button class="slot ${s.empty ? 'is-empty' : ''}" type="button"
+        <button class="slot ${s.empty ? 'is-empty' : ''}${past ? ' is-past' : ''}" type="button"
                 role="tab" aria-selected="${selected}" data-key="${esc(s.key)}"
-                data-score="${isZero ? 'zero' : 'normal'}">
-          <span class="slot-kind">${dayTag}${kindTag}</span>
-          <span class="slot-when tnum">${esc(s.empty ? '—' : when)}</span>
+                data-score="${isZero ? 'zero' : 'normal'}"
+                title="${esc(s.label || '')}" aria-label="${esc(s.label || '')}">
+          <span class="slot-kind">${past ? '已结束' : esc(dayTag)}</span>
+          <span class="slot-when tnum">${esc(s.empty ? '—' : `${kindTag} ${when}`)}</span>
           <span class="slot-score tnum" data-zero="${isZero}">${esc(score)}</span>
         </button>`;
     }).join('');
@@ -254,7 +252,7 @@ export function createRenderer({
     const conf = slot.confidence || 'unknown';
     const hasScore = slot.score !== null && slot.score !== undefined && Number.isFinite(Number(slot.score));
     const scoreHtml = hasScore
-      ? `<span class="verdict-index tnum">观赏指数 <strong>${Number(slot.score).toFixed(0)}</strong><span>/100 · 启发式</span></span>`
+      ? `<span class="verdict-index tnum">观赏指数 <strong>${Number(slot.score).toFixed(0)}</strong><span>/100 · 模型估算</span></span>`
       : '';
     const reasons = (slot.confidenceReasons || []).join('；');
     els.verdict.innerHTML = `
@@ -293,7 +291,7 @@ export function createRenderer({
           : `约 ${(lead / 24).toFixed(1)} 天后`;
     const fetchedMs = Number(slot.fetchedAt || vm?.dataFetchedAt || 0);
     const fetchedTxt = fetchedMs
-      ? fmtLocalHHMM(new Date(fetchedMs), vm?.utcOffsetHours ?? 0) + (slot.fromCache ? '（本地缓存）' : '')
+      ? fmtLocalHHMM(new Date(fetchedMs), vm?.utcOffsetHours ?? 0, vm?.timeZone) + (slot.fromCache ? '（本地缓存）' : '')
       : '—';
     const covPct = dq.totalPoints ? Math.round((dq.cloudCoverage ?? 0) * 100) : null;
     const covTxt = covPct === null ? '—'
@@ -317,6 +315,7 @@ export function createRenderer({
       ${warnHtml}
       <dl class="data-provenance">
         <div class="data-row"><dt>预报源</dt><dd>${esc(sourceLabel)}${slot.isBackup ? '（备用）' : '（主数据源）'}${slot.sourceResolution ? ` · ${esc(slot.sourceResolution)}` : ''}</dd></div>
+        <div class="data-row"><dt>当地时区</dt><dd>${esc(vm?.tzLabel || 'UTC')}${vm?.timeZone ? ` · ${esc(vm.timeZone)}` : ' · 固定偏移'}</dd></div>
         <div class="data-row"><dt>数据时间</dt><dd>${esc(fetchedTxt)} · 预报提前${esc(leadTxt)}</dd></div>
         <div class="data-row"><dt>云量覆盖</dt><dd>${esc(covTxt)}</dd></div>
         <div class="data-row"><dt>气溶胶</dt><dd>${esc(aodTxt)}</dd></div>
@@ -483,7 +482,7 @@ export function createRenderer({
           onTimeScrub({ ms: at, frame, azimuthDeg: az });
         }
       } else if (!silent) {
-        timeEl.textContent = fmtLocalHHMM(new Date(clamped), currentVm?.utcOffsetHours ?? 0);
+        timeEl.textContent = fmtLocalHHMM(new Date(clamped), currentVm?.utcOffsetHours ?? 0, currentVm?.timeZone);
       }
     };
 
@@ -697,6 +696,7 @@ export function createRenderer({
   let dragStartY = 0;
   let dragStartTime = 0;
   let dragStartOffset = 0;
+  let dragStartHeight = 0;
   let dragCurrentOffset = 0;
   let dragLastY = 0;
   let dragLastTime = 0;
@@ -707,33 +707,28 @@ export function createRenderer({
 
   function snapVisibleHeight(next) {
     const vh = window.innerHeight;
-    if (next === 'low') return Math.max(96, Math.min(136, Math.round(vh * 0.15)));
-    if (next === 'mid') return Math.round(vh * 0.5);
+    if (next === 'low') return 122;
+    if (next === 'mid') return Math.round(vh * 0.52);
     return vh;
   }
 
-  function snapOffset(next) {
-    const panelH = els.panel.offsetHeight || 0;
-    const wantShown = Math.min(panelH, snapVisibleHeight(next));
-    return Math.max(0, panelH - wantShown);
+  // 移动端抽屉用「设置面板高度」而不是整块 translateY：
+  // 这样 .panel-footer 始终在可见抽屉的底部，半屏/全屏都能点到导出按钮。
+  function applyMobileHeight(next) {
+    const want = snapVisibleHeight(next);
+    els.panel.style.height = `${want}px`;
+    els.panel.style.transform = '';
+    document.documentElement.style.setProperty('--drawer-h', `${want}px`);
+    return want;
   }
 
-  function currentTranslateY() {
-    const tr = getComputedStyle(els.panel).transform;
-    if (!tr || tr === 'none') return 0;
-    const m = /matrix\(([^)]+)\)/.exec(tr);
-    if (m) {
-      const vals = m[1].split(',');
-      const ty = Number(vals[5]);
-      if (Number.isFinite(ty)) return ty;
-    }
-    return snapOffset(snap);
-  }
+
 
   function applySnap(next, animate = true) {
     snap = SNAP_ORDER.includes(next) ? next : 'mid';
     if (!isMobile()) {
       els.panel.style.transform = '';
+      els.panel.style.height = '';
       els.panel.removeAttribute('data-snap');
       els.panel.removeAttribute('data-snap-label');
       document.documentElement.style.setProperty('--drawer-h', '0px');
@@ -743,11 +738,7 @@ export function createRenderer({
     els.panel.setAttribute('data-snap', snap);
     els.panel.setAttribute('data-snap-label', SNAP_LABELS[snap]);
     els.panel.classList.toggle('is-dragging', !animate);
-    const offset = snapOffset(snap);
-    els.panel.style.transform = `translateY(${offset}px)`;
-    const panelH = els.panel.offsetHeight || 0;
-    const shown = Math.max(0, Math.round(panelH - offset));
-    document.documentElement.style.setProperty('--drawer-h', `${shown}px`);
+    const shown = applyMobileHeight(snap);
     if (els.handle) {
       els.handle.setAttribute('aria-valuenow', String(SNAP_ORDER.indexOf(snap)));
       els.handle.setAttribute('aria-valuetext', `面板${SNAP_LABELS[snap]}`);
@@ -762,6 +753,7 @@ export function createRenderer({
   }
 
   applySnap('mid', false);
+  window.addEventListener('resize', () => { if (isMobile()) applySnap(snap, false); });
 
   function cycleSnap(from, dir) {
     const i = SNAP_ORDER.indexOf(from);
@@ -782,8 +774,9 @@ export function createRenderer({
       dragStartTime = dragLastTime;
       dragVelocity = 0;
       dragMoved = false;
-      dragStartOffset = currentTranslateY();
+      dragStartOffset = els.panel.offsetHeight || snapVisibleHeight(snap);
       dragCurrentOffset = dragStartOffset;
+      dragStartHeight = dragStartOffset;
       els.panel.classList.add('is-dragging');
       els.handle.classList.add('is-grabbing');
       try { els.handle.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -803,15 +796,16 @@ export function createRenderer({
       }
       const dy = y - dragStartY;
       if (Math.abs(dy) > 4) dragMoved = true;
-      const minOff = snapOffset('high');
-      const maxOff = snapOffset('low');
-      const raw = dragStartOffset + dy;
-      let next;
-      if (raw < minOff) next = minOff - Math.min(26, (minOff - raw) * 0.22);
-      else if (raw > maxOff) next = maxOff + Math.min(30, (raw - maxOff) * 0.28);
-      else next = raw;
-      dragCurrentOffset = next;
-      els.panel.style.transform = `translateY(${next.toFixed(1)}px)`;
+      const minH = snapVisibleHeight('low');
+      const maxH = snapVisibleHeight('high');
+      const rawH = dragStartHeight - dy;
+      let nextH;
+      if (rawH < minH) nextH = minH - Math.min(22, (minH - rawH) * 0.2);
+      else if (rawH > maxH) nextH = maxH + Math.min(24, (rawH - maxH) * 0.22);
+      else nextH = rawH;
+      dragCurrentOffset = nextH;
+      els.panel.style.height = `${Math.max(60, nextH).toFixed(1)}px`;
+      document.documentElement.style.setProperty('--drawer-h', `${Math.max(60, Math.round(nextH))}px`);
       if (e.cancelable) e.preventDefault();
     };
     const finish = (e, cancelled = false) => {
@@ -837,11 +831,11 @@ export function createRenderer({
         const dir = dragVelocity < 0 ? 1 : -1;
         nextKey = SNAP_ORDER[Math.max(0, Math.min(2, idx + dir))];
       } else {
-        const projected = dragCurrentOffset + dragVelocity * 170;
+        const projected = dragCurrentOffset - dragVelocity * 170;
         let bestD = Infinity;
         nextKey = snap;
         for (const key of SNAP_ORDER) {
-          const d = Math.abs(projected - snapOffset(key));
+          const d = Math.abs(projected - snapVisibleHeight(key));
           if (d < bestD) { bestD = d; nextKey = key; }
         }
       }
@@ -910,14 +904,14 @@ export function createRenderer({
   }
 
   const SLOT_SHORT = {
-    todaySunrise: '今朝', todaySunset: '今晚', tomorrowSunrise: '明朝', tomorrowSunset: '明晚',
+    todaySunrise: '朝霞', todaySunset: '晚霞', tomorrowSunrise: '明早', tomorrowSunset: '明晚',
   };
 
   function renderFavorites() {
     if (!els.favorites || !favorites) return;
     const list = favorites.getAll();
     if (!list.length) {
-      els.favorites.innerHTML = '<p class="favorites-empty">还没有收藏。点击面板右上角星标，把常用机位存下来，按今朝 / 今晚分数对比。</p>';
+      els.favorites.innerHTML = '<p class="favorites-empty">还没有收藏。点击面板右上角星标，把常用机位存下来，按今天朝霞 / 晚霞指数对比。</p>';
       return;
     }
     const sorted = [...list].sort((a, b) => {
@@ -925,7 +919,7 @@ export function createRenderer({
       const bv = b.scores?.[favoritesSort] ?? -1;
       return bv - av;
     });
-    const tabs = [['todaySunrise', '按今朝'], ['todaySunset', '按今晚']].map(([k, label]) => (
+    const tabs = [['todaySunrise', '按朝霞'], ['todaySunset', '按晚霞']].map(([k, label]) => (
       `<button type="button" data-sort="${k}" aria-pressed="${favoritesSort === k}">${label}</button>`
     )).join('');
     const items = sorted.map((f) => {
@@ -1055,7 +1049,7 @@ export function createRenderer({
       </div>
 
       <div class="set-group">
-        <span class="set-label">天色模式</span>
+        <span class="set-label">外观模式</span>
         <div class="set-seg">${segButtons('skyMode', SKY_MODES, s.skyMode)}</div>
       </div>
 
@@ -1069,12 +1063,12 @@ export function createRenderer({
         <span class="set-label">地图显示</span>
         <div class="set-seg set-seg-wrap">
           ${[
-            ['showLabels', '地名'], ['showBoundaries', '国界'], ['showCelestial', '日月直射点'], ['meteors', '流星'],
+            ['showLabels', '地名'], ['showBoundaries', '国界'], ['showCelestial', '日月标记'], ['meteors', '流星'],
           ].map(([key, label]) => (
             `<button type="button" data-toggle="${key}" aria-pressed="${s[key] !== false}">${label}</button>`
           )).join('')}
         </div>
-        <p class="set-hint">3D 地球模式显示星空、银河与太阳；流星可单独关闭，拖动时不会触发重排。</p>
+        <p class="set-hint">3D 地球模式显示星空与银河；日月标记是地图上的直射点符号，不是天空中的太阳或月亮本体。流星为低频彩蛋，可单独关闭。</p>
       </div>
 
       <div class="set-group">
@@ -1379,12 +1373,13 @@ export function createRenderer({
 
       els.placeName.textContent = vm.name;
       els.placeMeta.textContent = `${vm.coordsLabel} · ${vm.tzLabel}`;
+      els.placeMeta.title = vm.timeZone ? `当地时区：${vm.timeZone}` : '';
       // #8：旧版显示的是日出/日落时间（slot.whenLocal），极昼极夜还会 undefined。
       // 改成数据生成时刻（vm.generatedAt），按地点时区格式化成 HH:mm。
       if (els.placeUpdated) {
         const fetchedMs = Number(vm.dataFetchedAt || slot?.fetchedAt || 0);
         const stamp = fetchedMs ? new Date(fetchedMs) : vm.generatedAt;
-        const hhmm = fmtLocalHHMM(stamp, vm.utcOffsetHours);
+        const hhmm = fmtLocalHHMM(stamp, vm.utcOffsetHours, vm.timeZone);
         // 数据来自本地/内存缓存时标出来，用户能看到「秒出」不是没刷新
         const cached = slot?.fromCache || vm.fromCache;
         els.placeUpdated.textContent = hhmm ? `数据 ${hhmm}${cached ? ' · 缓存' : ''}` : '';

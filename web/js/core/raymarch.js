@@ -36,6 +36,8 @@
 // ---------------------------------------------------------------- 常量
 
 /** 各层云的云底高度（km）。 */
+import { formatClock } from './siteTime.js?v=202612170430';
+
 export const CLOUD_BASE_KM = { low: 1.5, mid: 4.5, high: 9.0 };
 
 /** 各层云的云顶高度（km）。 */
@@ -583,7 +585,7 @@ function glowColorHex(layer, intensity, aod550) {
  *   必须用真实天文计算，不做线性插值。
  */
 export function buildTimeline({
-  eventTime, latitude, longitude, utcOffsetHours, points,
+  eventTime, latitude, longitude, utcOffsetHours, timeZone = null, points,
   horizonAlphaDeg = 0.0, aod550 = 0.15, kind = 'sunset',
   stepMinutes = 3, solarPositionFn, observerElevationM = 0.0,
 }) {
@@ -609,12 +611,8 @@ export function buildTimeline({
     const score = raymarchScore(res, aod550);
     const intensity = Math.max(0.0, Math.min(1.0, score / 100.0));
 
-    const local = new Date(t.getTime() + utcOffsetHours * 3600000);
-    const hh = String(local.getUTCHours()).padStart(2, '0');
-    const mm = String(local.getUTCMinutes()).padStart(2, '0');
-
     frames.push({
-      localTime: `${hh}:${mm}`,
+      localTime: formatClock(t, timeZone, utcOffsetHours),
       utcIso: `${t.toISOString().slice(0, 19)}Z`,
       sunElevationDeg: Math.round(elev * 10000) / 10000,
       litBaseHeightKm: Math.round(rayHeightKm(elev, 0.0, horizonAlphaDeg) * 1000) / 1000,

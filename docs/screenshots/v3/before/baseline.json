@@ -1,0 +1,1158 @@
+{
+  "desktop-light": {
+    "surface": "light",
+    "bodyBg": "rgb(5, 7, 15)",
+    "bodyAlpha": "none",
+    "starfield": {
+      "opacity": "1",
+      "vis": "visible",
+      "cls": "is-visible"
+    },
+    "meteor": {
+      "opacity": "1",
+      "vis": "visible"
+    },
+    "meteorDebug": {
+      "visible": true,
+      "enabled": true,
+      "surface": "dark",
+      "active": 0,
+      "pending": 0,
+      "total": 0
+    },
+    "starDebug": {
+      "visible": true,
+      "webgl": true,
+      "frames": 2,
+      "lastDrawMs": 0.2,
+      "projCx": 510,
+      "projCy": 450,
+      "focalPx": 1350,
+      "points": 20526
+    },
+    "panel": {
+      "x": 1020,
+      "y": 72,
+      "w": 404,
+      "h": 812,
+      "bottom": 884,
+      "right": 1424
+    },
+    "panelBg": "rgb(242, 246, 251)",
+    "climate": {
+      "x": 16,
+      "y": 106,
+      "w": 463,
+      "h": 31,
+      "bottom": 137,
+      "right": 479
+    },
+    "hudRight": {
+      "x": 1153,
+      "y": 16,
+      "w": 271,
+      "h": 44,
+      "bottom": 60,
+      "right": 1424
+    },
+    "search": {
+      "x": 16,
+      "y": 58,
+      "w": 320,
+      "h": 40,
+      "bottom": 98,
+      "right": 336
+    },
+    "verdict": "今早朝霞 · 12月17日 周四 07:00\n观赏指数\n7\n/100 · 启发式\n\n希望很小，不建议专程出门\n\n数据完整",
+    "placeName": "越秀区",
+    "placeMeta": "23.129°N, 113.264°E · UTC+8",
+    "slots": [
+      "今朝 | 07:00 | 7",
+      "今晚 | 17:45 | 6",
+      "明朝 | 07:01 | 11",
+      "明晚 | 17:45 | 4"
+    ],
+    "title": "越秀区 · 朝霞晚霞预报 | Afterglow",
+    "overlapClimateRight": {
+      "w": 0,
+      "h": 0
+    },
+    "globe": 2.2
+  },
+  "meteor-light": {
+    "maxActive": 4,
+    "maxPending": 4,
+    "totalBurst": 11,
+    "samples": [
+      {
+        "t": 0,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 204,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 406,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 620,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 821,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 1037,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 1238,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 1440,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 1643,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 1846,
+        "active": 1,
+        "pending": 1,
+        "total": 1
+      },
+      {
+        "t": 2046,
+        "active": 1,
+        "pending": 1,
+        "total": 1
+      },
+      {
+        "t": 2247,
+        "active": 2,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 2448,
+        "active": 2,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 2650,
+        "active": 1,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 2851,
+        "active": 0,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 3053,
+        "active": 0,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 3256,
+        "active": 0,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 3458,
+        "active": 0,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 3660,
+        "active": 0,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 3863,
+        "active": 0,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 4065,
+        "active": 0,
+        "pending": 0,
+        "total": 2
+      },
+      {
+        "t": 4267,
+        "active": 1,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 4467,
+        "active": 1,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 4668,
+        "active": 1,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 4872,
+        "active": 1,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 5074,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 5278,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 5482,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 5686,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 5887,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 6087,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 6289,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 6492,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 6696,
+        "active": 0,
+        "pending": 0,
+        "total": 3
+      },
+      {
+        "t": 6899,
+        "active": 1,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 7112,
+        "active": 1,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 7313,
+        "active": 1,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 7514,
+        "active": 0,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 7715,
+        "active": 0,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 7921,
+        "active": 0,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 8125,
+        "active": 0,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 8326,
+        "active": 0,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 8529,
+        "active": 0,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 8729,
+        "active": 0,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 8929,
+        "active": 0,
+        "pending": 0,
+        "total": 4
+      },
+      {
+        "t": 9131,
+        "active": 1,
+        "pending": 1,
+        "total": 5
+      },
+      {
+        "t": 9332,
+        "active": 2,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 9532,
+        "active": 2,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 9732,
+        "active": 2,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 9948,
+        "active": 0,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 10151,
+        "active": 0,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 10351,
+        "active": 0,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 10552,
+        "active": 0,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 10755,
+        "active": 0,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 10958,
+        "active": 0,
+        "pending": 0,
+        "total": 6
+      },
+      {
+        "t": 11160,
+        "active": 1,
+        "pending": 4,
+        "total": 7
+      },
+      {
+        "t": 11362,
+        "active": 2,
+        "pending": 3,
+        "total": 8
+      },
+      {
+        "t": 11564,
+        "active": 2,
+        "pending": 3,
+        "total": 8
+      },
+      {
+        "t": 11764,
+        "active": 4,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 11965,
+        "active": 3,
+        "pending": 0,
+        "total": 11
+      }
+    ]
+  },
+  "settingsLight": {
+    "overlayBg": "rgb(242, 246, 251)",
+    "overlayDisplay": "block",
+    "overlayZ": "49",
+    "drawer": {
+      "x": 1060,
+      "y": 0,
+      "w": 380,
+      "h": 900
+    },
+    "drawerBg": "rgb(242, 246, 251)"
+  },
+  "mobile-light": {
+    "surface": "light",
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "climate": {
+      "x": 12,
+      "y": 108,
+      "w": 358,
+      "h": 24,
+      "bottom": 132,
+      "right": 370
+    },
+    "climateScrollWidth": 356,
+    "climateClientWidth": 356,
+    "hudRight": {
+      "x": 136,
+      "y": 62,
+      "w": 242,
+      "h": 40,
+      "bottom": 102,
+      "right": 378
+    },
+    "search": {
+      "x": 12,
+      "y": 10,
+      "w": 358,
+      "h": 42,
+      "bottom": 52,
+      "right": 370
+    },
+    "overlapClimateRight": {
+      "w": 234,
+      "h": 0
+    },
+    "panel": {
+      "x": 0,
+      "y": 422,
+      "w": 390,
+      "h": 836,
+      "bottom": 1258,
+      "right": 390
+    },
+    "footer": {
+      "x": 1,
+      "y": 1189,
+      "w": 388,
+      "h": 69,
+      "bottom": 1258,
+      "right": 389
+    },
+    "footerVisible": false,
+    "smallTargets": [
+      {
+        "id": "map-attrib-toggle",
+        "cls": "map-attrib-toggle",
+        "w": 26,
+        "h": 26
+      },
+      {
+        "id": "",
+        "cls": "segmented-btn",
+        "w": 39,
+        "h": 26
+      },
+      {
+        "id": "",
+        "cls": "segmented-btn",
+        "w": 39,
+        "h": 26
+      },
+      {
+        "id": "",
+        "cls": "segmented-btn",
+        "w": 39,
+        "h": 26
+      },
+      {
+        "id": "btn-satellite",
+        "cls": "btn btn-icon btn-sat",
+        "w": 34,
+        "h": 32
+      },
+      {
+        "id": "btn-settings",
+        "cls": "btn btn-icon",
+        "w": 32,
+        "h": 32
+      },
+      {
+        "id": "btn-locate",
+        "cls": "btn btn-icon",
+        "w": 32,
+        "h": 32
+      },
+      {
+        "id": "btn-refresh",
+        "cls": "icon-btn",
+        "w": 30,
+        "h": 30
+      },
+      {
+        "id": "btn-favorite",
+        "cls": "icon-btn fav-btn",
+        "w": 30,
+        "h": 30
+      },
+      {
+        "id": "timeline-play",
+        "cls": "timeline-play",
+        "w": 64,
+        "h": 29
+      }
+    ]
+  },
+  "desktop-dark": {
+    "surface": "dark",
+    "bodyBg": "rgb(5, 7, 15)",
+    "bodyAlpha": "none",
+    "starfield": {
+      "opacity": "1",
+      "vis": "visible",
+      "cls": "is-visible"
+    },
+    "meteor": {
+      "opacity": "1",
+      "vis": "visible"
+    },
+    "meteorDebug": {
+      "visible": true,
+      "enabled": true,
+      "surface": "dark",
+      "active": 0,
+      "pending": 0,
+      "total": 0
+    },
+    "starDebug": {
+      "visible": true,
+      "webgl": true,
+      "frames": 2,
+      "lastDrawMs": 0.1,
+      "projCx": 510,
+      "projCy": 450,
+      "focalPx": 1350,
+      "points": 20526
+    },
+    "panel": {
+      "x": 1020,
+      "y": 72,
+      "w": 404,
+      "h": 812,
+      "bottom": 884,
+      "right": 1424
+    },
+    "panelBg": "rgb(13, 20, 34)",
+    "climate": {
+      "x": 16,
+      "y": 106,
+      "w": 463,
+      "h": 31,
+      "bottom": 137,
+      "right": 479
+    },
+    "hudRight": {
+      "x": 1153,
+      "y": 16,
+      "w": 271,
+      "h": 44,
+      "bottom": 60,
+      "right": 1424
+    },
+    "search": {
+      "x": 16,
+      "y": 58,
+      "w": 320,
+      "h": 40,
+      "bottom": 98,
+      "right": 336
+    },
+    "verdict": "今早朝霞 · 12月17日 周四 07:00\n观赏指数\n7\n/100 · 启发式\n\n希望很小，不建议专程出门\n\n数据完整",
+    "placeName": "越秀区",
+    "placeMeta": "23.129°N, 113.264°E · UTC+8",
+    "slots": [
+      "今朝 | 07:00 | 7",
+      "今晚 | 17:45 | 6",
+      "明朝 | 07:01 | 11",
+      "明晚 | 17:45 | 4"
+    ],
+    "title": "越秀区 · 朝霞晚霞预报 | Afterglow",
+    "overlapClimateRight": {
+      "w": 0,
+      "h": 0
+    },
+    "globe": 2.2
+  },
+  "meteor-dark": {
+    "maxActive": 7,
+    "maxPending": 6,
+    "totalBurst": 12,
+    "samples": [
+      {
+        "t": 0,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 207,
+        "active": 0,
+        "pending": 0,
+        "total": 0
+      },
+      {
+        "t": 407,
+        "active": 1,
+        "pending": 6,
+        "total": 1
+      },
+      {
+        "t": 609,
+        "active": 4,
+        "pending": 3,
+        "total": 4
+      },
+      {
+        "t": 812,
+        "active": 5,
+        "pending": 2,
+        "total": 5
+      },
+      {
+        "t": 1015,
+        "active": 7,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 1217,
+        "active": 5,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 1420,
+        "active": 3,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 1623,
+        "active": 0,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 1825,
+        "active": 0,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 2029,
+        "active": 0,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 2233,
+        "active": 0,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 2437,
+        "active": 0,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 2641,
+        "active": 0,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 2842,
+        "active": 0,
+        "pending": 0,
+        "total": 7
+      },
+      {
+        "t": 3046,
+        "active": 1,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 3248,
+        "active": 1,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 3451,
+        "active": 1,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 3655,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 3857,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 4060,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 4263,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 4466,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 4668,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 4874,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 5078,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 5279,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 5483,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 5687,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 5888,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 6090,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 6293,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 6498,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 6701,
+        "active": 0,
+        "pending": 0,
+        "total": 8
+      },
+      {
+        "t": 6902,
+        "active": 2,
+        "pending": 1,
+        "total": 10
+      },
+      {
+        "t": 7105,
+        "active": 3,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 7305,
+        "active": 3,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 7505,
+        "active": 3,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 7705,
+        "active": 1,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 7920,
+        "active": 0,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 8122,
+        "active": 0,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 8327,
+        "active": 0,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 8532,
+        "active": 0,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 8735,
+        "active": 0,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 8941,
+        "active": 0,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 9145,
+        "active": 0,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 9348,
+        "active": 0,
+        "pending": 0,
+        "total": 11
+      },
+      {
+        "t": 9550,
+        "active": 1,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 9751,
+        "active": 1,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 9955,
+        "active": 1,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 10155,
+        "active": 1,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 10356,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 10560,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 10763,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 10965,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 11168,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 11369,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 11572,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 11776,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      },
+      {
+        "t": 11978,
+        "active": 0,
+        "pending": 0,
+        "total": 12
+      }
+    ]
+  },
+  "mobile-dark": {
+    "surface": "dark",
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "climate": {
+      "x": 12,
+      "y": 108,
+      "w": 358,
+      "h": 24,
+      "bottom": 132,
+      "right": 370
+    },
+    "climateScrollWidth": 356,
+    "climateClientWidth": 356,
+    "hudRight": {
+      "x": 136,
+      "y": 62,
+      "w": 242,
+      "h": 40,
+      "bottom": 102,
+      "right": 378
+    },
+    "search": {
+      "x": 12,
+      "y": 10,
+      "w": 358,
+      "h": 42,
+      "bottom": 52,
+      "right": 370
+    },
+    "overlapClimateRight": {
+      "w": 234,
+      "h": 0
+    },
+    "panel": {
+      "x": 0,
+      "y": 422,
+      "w": 390,
+      "h": 836,
+      "bottom": 1258,
+      "right": 390
+    },
+    "footer": {
+      "x": 1,
+      "y": 1189,
+      "w": 388,
+      "h": 69,
+      "bottom": 1258,
+      "right": 389
+    },
+    "footerVisible": false,
+    "smallTargets": [
+      {
+        "id": "map-attrib-toggle",
+        "cls": "map-attrib-toggle",
+        "w": 26,
+        "h": 26
+      },
+      {
+        "id": "",
+        "cls": "segmented-btn",
+        "w": 39,
+        "h": 26
+      },
+      {
+        "id": "",
+        "cls": "segmented-btn",
+        "w": 39,
+        "h": 26
+      },
+      {
+        "id": "",
+        "cls": "segmented-btn",
+        "w": 39,
+        "h": 26
+      },
+      {
+        "id": "btn-satellite",
+        "cls": "btn btn-icon btn-sat",
+        "w": 34,
+        "h": 32
+      },
+      {
+        "id": "btn-settings",
+        "cls": "btn btn-icon",
+        "w": 32,
+        "h": 32
+      },
+      {
+        "id": "btn-locate",
+        "cls": "btn btn-icon",
+        "w": 32,
+        "h": 32
+      },
+      {
+        "id": "btn-refresh",
+        "cls": "icon-btn",
+        "w": 30,
+        "h": 30
+      },
+      {
+        "id": "btn-favorite",
+        "cls": "icon-btn fav-btn",
+        "w": 30,
+        "h": 30
+      },
+      {
+        "id": "timeline-play",
+        "cls": "timeline-play",
+        "w": 64,
+        "h": 29
+      }
+    ]
+  },
+  "online-desktop-dark": {
+    "title": "越秀区 · 朝霞晚霞预报 | Afterglow",
+    "version": [
+      "https://sysyqy.github.io/afterglow/assets/logo.svg?v=202612170308",
+      "https://sysyqy.github.io/afterglow/assets/icon-192.png?v=202612170308",
+      "https://sysyqy.github.io/afterglow/assets/icon-180.png?v=202612170308"
+    ],
+    "place": "越秀区",
+    "surface": "dark",
+    "siteIntro": "Afterglow 是一个朝霞与晚霞预报网站：根据 ECMWF 气象数据计算机位 0–400 公里云层光路，结合地形遮挡与卫星云图，给出观赏指数、最佳时间和出门建议。"
+  },
+  "online-mobile-light": {
+    "title": "越秀区 · 朝霞晚霞预报 | Afterglow",
+    "version": [
+      "https://sysyqy.github.io/afterglow/assets/logo.svg?v=202612170308",
+      "https://sysyqy.github.io/afterglow/assets/icon-192.png?v=202612170308",
+      "https://sysyqy.github.io/afterglow/assets/icon-180.png?v=202612170308"
+    ],
+    "place": "越秀区",
+    "surface": "light",
+    "siteIntro": "Afterglow 是一个朝霞与晚霞预报网站：根据 ECMWF 气象数据计算机位 0–400 公里云层光路，结合地形遮挡与卫星云图，给出观赏指数、最佳时间和出门建议。"
+  }
+}

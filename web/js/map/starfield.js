@@ -46,7 +46,7 @@ import {
   sunApparent,
   solarPosition,
   refractionSaemundsson,
-} from '../core/astro.js?v=202612170308';
+} from '../core/astro.js?v=202612170430';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
@@ -756,22 +756,19 @@ void main() {
   vec3 milky = mix(vec3(0.40, 0.54, 0.96), vec3(1.0, 0.84, 0.66), clamp(core * 1.25, 0.0, 1.0));
   col += milky * max(glow, 0.0);
 
-  // 太阳：固定在球体右上方空域，在地球圆盘之外形成日盘 + 日冕 + 横向眩光
+  // 背景太阳：只在真实太阳方向投影到地球圆盘之外时出现，按视角距离给自然日面与短光晕
   if (uSunOn > 0.5) {
     vec2 scr = vec2(gl_FragCoord.x / uDpr, uCssH - gl_FragCoord.y / uDpr);
     vec2 dv = scr - uSunPos;
-    float r = max(uSunRadius, 1.0);
+    float r = max(uSunRadius, 2.0);
     float dist = length(dv) / r;
-    float disc = 1.0 - smoothstep(0.90, 1.03, dist);
-    float halo = exp(-max(dist - 0.92, 0.0) * 1.25) * 0.42;
-    float corona = exp(-dist * 0.62) * 0.24;
-    float streakH = exp(-abs(dv.y) / (r * 0.030)) * exp(-abs(dv.x) / (r * 3.4)) * 0.30;
-    float streakV = exp(-abs(dv.x) / (r * 0.030)) * exp(-abs(dv.y) / (r * 1.5)) * 0.14;
-    col += vec3(1.0, 0.90, 0.72) * halo;
-    col += vec3(1.0, 0.66, 0.36) * corona * 0.55;
-    col += vec3(1.0, 0.82, 0.60) * (streakH + streakV);
-    vec3 sunCol = mix(vec3(1.0, 0.80, 0.46), vec3(1.0, 0.985, 0.92), smoothstep(0.85, 0.15, dist));
-    col = mix(col, sunCol, disc);
+    float disc = 1.0 - smoothstep(0.95, 1.015, dist);
+    float limb = pow(max(1.0 - min(dist, 1.0), 0.0), 0.42);
+    vec3 diskCol = mix(vec3(1.0, 0.82, 0.56), vec3(1.0, 0.985, 0.93), limb);
+    float halo = exp(-max(dist - 1.0, 0.0) * 2.4) * 0.16;
+    float inner = exp(-max(dist - 1.0, 0.0) * 7.5) * 0.24;
+    col += vec3(1.0, 0.80, 0.52) * halo + vec3(1.0, 0.93, 0.78) * inner;
+    col = mix(col, diskCol, disc * 0.985);
   }
 
   col += (hash21(gl_FragCoord.xy) - 0.5) / 255.0;
@@ -1134,6 +1131,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
     focal: 0,
     rectLeft: 0,
     rectTop: 0,
+    sun: { visible: false, x: 0, y: 0, radius: 0, distToCenter: 0, occluded: true, f: 0 },
   };
 
   let cloud = null;
@@ -1418,13 +1416,25 @@ export function createStarfield(canvas, { getCamera } = {}) {
       gl.uniform1f(bgLoc.uCssH, hCss);
       gl.uniform1f(bgLoc.uFocal, focalCss);
       gl.uniform1f(bgLoc.uDpr, state.dpr);
-      // 太阳：固定在球体右上方，随球面大小等比缩放；平面地图阶段自动移出画面外
+      // 背景太阳：按真实赤道 J2000 方向投影，太阳落到地球圆盘后方时不画
+      // （避免在午夜把太阳画在地球旁边，或用一个固定贴图假太阳误导用户）
       const globeR = 256 * Math.pow(2, cam.zoom) / Math.PI;
-      const sunX = cam.cx + globeR * 1.00;
-      const sunY = cam.cy - globeR * 0.76;
-      const sunR = Math.max(6, globeR * 0.125);
-      const sunOn = cam.zoom < 5.2 && sunX + sunR * 3 > 0 && sunX - sunR * 3 < wCss
-        && sunY + sunR * 3 > 0 && sunY - sunR * 3 < hCss;
+      const sv = sunVectorEq(date);
+      const sp = projectEqVec(sv, basis, cam, focalCss);
+      const sunR = clamp(focalCss * 0.0046, 3.5, 10.5);
+      let sunOn = false;
+      let sunX = 0;
+      let sunY = 0;
+      let sunDist = 0;
+      let occluded = true;
+      if (sp && cam.zoom < 5.35) {
+        sunX = sp.x; sunY = sp.y;
+        sunDist = Math.hypot(sunX - cam.cx, sunY - cam.cy);
+        occluded = sunDist < globeR * 1.01;
+        sunOn = !occluded && sunX + sunR * 4 > 0 && sunX - sunR * 4 < wCss
+          && sunY + sunR * 4 > 0 && sunY - sunR * 4 < hCss;
+      }
+      state.sun = { visible: sunOn, x: sunX, y: sunY, radius: sunR, distToCenter: sunDist, occluded, f: sp?.f || 0 };
       gl.uniform2f(bgLoc.uSunPos, sunX, sunY);
       gl.uniform1f(bgLoc.uSunRadius, sunR);
       gl.uniform1f(bgLoc.uSunOn, sunOn ? 1 : 0);
@@ -1556,6 +1566,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
         projCy: +state.projCy.toFixed(1),
         focalPx: +state.focal.toFixed(1),
         points: addCount + dustCount,
+        sun: { ...state.sun, x: +state.sun.x.toFixed(1), y: +state.sun.y.toFixed(1), radius: +state.sun.radius.toFixed(2) },
       };
     },
 

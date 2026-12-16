@@ -30,9 +30,9 @@ export const MODES = ['light', 'dark'];
 /** 天色模式：跟随系统 / 深色 / 浅色。 */
 export const SKY_MODES = ['sky', 'light', 'dark'];
 
-/** 模式显示名：顶部三档为 自动 / 浅色 / 深色。 */
+/** 模式显示名：顶部与设置中心统一为 跟随系统 / 浅色 / 深色。 */
 export const MODE_LABELS = {
-  sky: '自动',
+  sky: '跟随系统',
   light: '浅色',
   dark: '深色',
 };

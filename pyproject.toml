@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "afterglow"
 version = "0.1.0"
-description = "朝霞与晚霞预报引擎：多数据中心数值预报 + 物理驱动的辐射传输与云层几何"
+description = "Afterglow 全球霞光观赏预报：结合数值预报、光路几何与地形遮挡的朝霞/晚霞观赏条件引擎"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

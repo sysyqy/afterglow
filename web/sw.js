@@ -11,7 +11,7 @@
  * 更新版本号：与 index.html 的 ?v= 静态资源版本保持一致。
  */
 
-const VERSION = '202612170308';
+const VERSION = '202612170430';
 const SHELL_CACHE = `afterglow-shell-${VERSION}`;
 const RUNTIME_CACHE = `afterglow-runtime-${VERSION}`;
 const TILE_CACHE = `afterglow-tiles-${VERSION}`;
