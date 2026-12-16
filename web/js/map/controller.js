@@ -12,8 +12,8 @@
  */
 
 import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.mjs';
-import { compass16, compassZh } from '../core/compass.js?v=202612161724';
-import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612161724';
+import { compass16, compassZh } from '../core/compass.js?v=202612162306';
+import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612162306';
 
 export { compass16, compassZh };
 
@@ -404,17 +404,18 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       console.warn('[map] 球面投影不可用：', err.message || err);
     }
     // 大气层：MapLibre 的 globe atmosphere shader 负责地球边缘的瑞利散射。
-    // 旧版 sky-color 写死近黑不透明，把整个天球背景遮成一圈黑，地球像被黑胶带包住；
-    // 改成透明 sky-color + 极窄的蔚蓝 horizon 带 + 克制的 atmosphere-blend：
-    // 地球边缘只有一层细薄的蔚蓝/晨昏散射光晕，星空（#starfield）从外围透出来。
+    // sky-color 必须全透明：地球外围就是 #starfield 画的天球，任何不透明底色都会
+    // 变成一圈黑框（实测旧版 #0B1220 会把星空遮成「黑洞外圈」）。
+    // horizon-color 只留一层极窄的蔚蓝/晨昏散射薄环，fog 压到近乎不可见，
+    // 星空从薄环外侧自然透出；随缩放收窄，进入 2D 前完全消失。
     const skySpec = {
-      'sky-color': 'rgba(4, 9, 20, 0)',
-      'horizon-color': 'rgba(96, 156, 226, 0.72)',
-      'fog-color': 'rgba(70, 120, 190, 0.22)',
-      'sky-horizon-blend': 0.14,
-      'horizon-fog-blend': 0.22,
-      'fog-ground-blend': 0.12,
-      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.55, 4, 0.34, 7, 0.12, 9, 0],
+      'sky-color': 'rgba(6, 11, 24, 0)',
+      'horizon-color': 'rgba(116, 174, 244, 0.62)',
+      'fog-color': 'rgba(58, 104, 184, 0.14)',
+      'sky-horizon-blend': 0.10,
+      'horizon-fog-blend': 0.16,
+      'fog-ground-blend': 0.08,
+      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.5, 4, 0.30, 7, 0.10, 9, 0],
     };
     let applied = false;
     try {
@@ -463,7 +464,12 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     syncRayVisibility();
   });
   map.on('zoom', syncRayVisibility);
-  map.on('resize', () => map.setPadding({ ...padding, bottom: mobileBottom() }));
+  map.on('resize', () => {
+    // 跨桌面/移动断点时 panelInset 会变（桌面右栏 → 移动底部抽屉），
+    // 必须重算 right，不能沿用旧的 436px 把移动端地球中心顶出屏幕。
+    padding = { right: panelInset(), bottom: mobileBottom() };
+    map.setPadding(padding);
+  });
 
   map.on('click', (e) => {
     // 跨日界线或旋转多圈后 lng 可能超出 [-180,180]，归一化后再交给气象接口
@@ -626,6 +632,15 @@ export function createMapController({ containerId, onPick, onUserInput }) {
 
     centerLon: () => map.getCenter().lng,
     centerLat: () => map.getCenter().lat,
+    /** 相机中心（地球视盘中心）在视口里的像素坐标；带 padding 时会偏离画布中点。 */
+    centerPx: () => {
+      try {
+        const p = map.project(map.getCenter());
+        return { x: p.x, y: p.y };
+      } catch {
+        return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+      }
+    },
     zoom: () => map.getZoom(),
     /** 相机垂直视场角（度）：星空透视投影与地图球面投影保持同一 FOV。 */
     verticalFovDeg: () => {

@@ -1,66 +1,91 @@
-"""生成 afterglow 品牌图标 PNG（SVG 同款构图：深空底 + 地平线 + 升起霞光弧）。"""
+"""生成 afterglow 品牌图标 PNG（与 web/assets/logo.svg 同构：深空底 + 霞光弧线 + 太阳微光，无横线）。"""
 from PIL import Image, ImageDraw, ImageFilter
 from pathlib import Path
-import math
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "web" / "assets"
 
+BASE = 512
+SS = 2  # 2x 超采样：1024 绘制后 LANCZOS 降采样
+
+
+def _lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def _hex(c):
+    return (int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16))
+
+
+def _stops(stops, t):
+    """分段线性颜色插值；stops = [(offset, (r,g,b)), ...]"""
+    if t <= stops[0][0]:
+        return stops[0][1]
+    for i in range(len(stops) - 1):
+        o0, c0 = stops[i]
+        o1, c1 = stops[i + 1]
+        if t <= o1:
+            k = (t - o0) / (o1 - o0)
+            return tuple(int(round(_lerp(c0[j], c1[j], k))) for j in range(3))
+    return stops[-1][1]
+
 
 def make(size: int) -> Image.Image:
-    S = 1024  # 超采样基准
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    S = BASE * SS
+    k = S / BASE
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 255))
 
-    # 圆角深空底（线性渐变）
-    grad = Image.new("RGBA", (S, S))
-    px = grad.load()
+    # 深空底竖向渐变：满版铺底（apple-touch-icon / maskable 需要不透明满方）
+    bg_stops = [(0.0, _hex("#0B1024")), (0.55, _hex("#11132A")), (1.0, _hex("#1D1730"))]
+    d = ImageDraw.Draw(img)
     for y in range(S):
-        t = y / (S - 1)
-        r = int(0x14 + (0x24 - 0x14) * t)
-        g = int(0x1B + (0x1A - 0x1B) * t)
-        b = int(0x2E + (0x24 - 0x2E) * t)
-        for x in range(S):
-            px[x, y] = (r, g, b, 255)
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], radius=232, fill=255)
-    img.paste(grad, (0, 0), mask)
+        d.line([(0, y), (S, y)], fill=_stops(bg_stops, y / (S - 1)) + (255,))
 
-    cx, horizon_y = 512, 688
-    # 柔和光晕
-    halo = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    hd = ImageDraw.Draw(halo)
-    hd.ellipse([cx - 470, horizon_y - 420, cx + 470, horizon_y + 260], fill=(255, 179, 107, 70))
-    halo = halo.filter(ImageFilter.GaussianBlur(120))
-    img.alpha_composite(Image.composite(halo, Image.new("RGBA", (S, S), (0, 0, 0, 0)), mask))
+    # 中心暖色微光（径向渐变近似：高斯模糊圆）
+    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gx, gy, gr = 256 * k, 272 * k, 190 * k
+    gd.ellipse([gx - gr * 0.72, gy - gr * 0.72, gx + gr * 0.72, gy + gr * 0.72], fill=(255, 156, 92, 74))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90 * k / 2))
+    img.alpha_composite(glow)
 
-    # 升起的太阳（半圆 + 竖向渐变橙）
-    R = 320
+    # 次级霞光弧（更细、更淡，垫在主弧下方）
+    echo = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ed = ImageDraw.Draw(echo)
+    ecx, ecy, er, ew = 256 * k, 446.7 * k, 164 * k, 8 * k
+    for i in range(241):
+        a = (205 + (335 - 205) * i / 240) * 3.141592653589793 / 180
+        px, py = ecx + er * __import__("math").cos(a), ecy + er * __import__("math").sin(a)
+        ed.ellipse([px - ew / 2, py - ew / 2, px + ew / 2, py + ew / 2], fill=(255, 179, 107, 70))
+    img.alpha_composite(echo)
+
+    # 太阳（竖向渐变圆，轻压在弧顶上方）
     sun_mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(sun_mask).pieslice([cx - R, horizon_y - R, cx + R, horizon_y + R], 180, 360, fill=255)
-    sun = Image.new("RGBA", (S, S))
+    scx, scy, sr = 256 * k, 224 * k, 42 * k
+    ImageDraw.Draw(sun_mask).ellipse([scx - sr, scy - sr, scx + sr, scy + sr], fill=255)
+    sun = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     sp = sun.load()
-    for y in range(horizon_y - R, horizon_y):
-        t = (y - (horizon_y - R)) / R  # 0 顶 → 1 地平
-        col = (
-            int(0xFF + (0xE8 - 0xFF) * t),
-            int(0xB3 + (0x72 - 0xB3) * t),
-            int(0x6B + (0x4C - 0x6B) * t),
-            255,
-        )
-        for x in range(cx - R, cx + R + 1):
-            sp[x, y] = col
+    sun_stops = [(0.0, _hex("#FFE7B8")), (0.55, _hex("#FFB36B")), (1.0, _hex("#F5804F"))]
+    top, bottom = int(scy - sr), int(scy + sr)
+    for y in range(max(0, top), min(S, bottom + 1)):
+        col = _stops(sun_stops, (y - top) / max(1, bottom - top))
+        for x in range(max(0, int(scx - sr)), min(S, int(scx + sr) + 1)):
+            sp[x, y] = col + (255,)
     img.alpha_composite(Image.composite(sun, Image.new("RGBA", (S, S), (0, 0, 0, 0)), sun_mask))
 
-    d = ImageDraw.Draw(img)
-    # 太阳外缘细弧
-    d.arc([cx - R, horizon_y - R, cx + R, horizon_y + R], 180, 360, fill=(255, 230, 199, 110), width=20)
-    # 地平线
-    d.line([(144, horizon_y), (880, horizon_y)], fill=(255, 244, 228, 255), width=28)
-    for x in (144, 880):
-        r = 14
-        d.ellipse([x - r, horizon_y - r, x + r, horizon_y + r], fill=(255, 244, 228, 255))
-    # 地平线下细光
-    d.line([(252, horizon_y), (772, horizon_y)], fill=(255, 179, 107, 72), width=8)
+    # 主地平线霞光弧（左暖金 → 中霞橙 → 右珊瑚，沿弧线渐变、圆头端点）
+    arc = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(arc)
+    acx, acy, ar, aw = 256 * k, 429.3 * k, 176 * k, 26 * k
+    x_left = acx + ar * __import__("math").cos(205 * 3.141592653589793 / 180)
+    x_span = 2 * abs(ar * __import__("math").cos(205 * 3.141592653589793 / 180))
+    arc_stops = [(0.0, _hex("#FFC98A")), (0.5, _hex("#FF9A5C")), (1.0, _hex("#E97A74"))]
+    for i in range(321):
+        a = (205 + (335 - 205) * i / 320) * 3.141592653589793 / 180
+        px, py = acx + ar * __import__("math").cos(a), acy + ar * __import__("math").sin(a)
+        col = _stops(arc_stops, min(1.0, max(0.0, (px - x_left) / x_span)))
+        ad.ellipse([px - aw / 2, py - aw / 2, px + aw / 2, py + aw / 2], fill=col + (255,))
+    img.alpha_composite(arc)
 
     if size != S:
         img = img.resize((size, size), Image.LANCZOS)

@@ -11,12 +11,14 @@
  *
  * 第 2 节：天色连续插值，不跳档
  * ------------------------------
- * 旧版 data-sky 是 6 个离散档，档位切换时 --accent 立刻换值，视觉上硬跳。
+ * 旧版 data-sky 是 8 个离散档，档位切换时 --accent 立刻换值，视觉上硬跳。
  *
- * 现在按太阳高度角在色锚点之间做 RGB 线性插值，直接写内联样式；
- * CSS 侧用 @property 注册变量并加 transition，交给浏览器补间。
- *
- * 保留 data-sky 属性做调试与 CSS 兜底，值由插值结果对应的档位决定。
+ * 现在按太阳高度角 h（-18° ~ +30°）在 8 个色锚点之间做单调三次 Hermite
+ * （PCHIP）插值，只写四个注册变量 --tint-accent / --tint-bg-start /
+ * --tint-bg-end / --tint-glow；CSS 侧 tint.css 用 @property 注册并统一
+ * transition，--accent / --glow / --accent-soft 别名直接引用注册变量。
+ * JS 不再内联直写别名（旧版直写导致 --accent 0ms 硬跳、与补间部分脱节）。
+ * data-sky 仅保留为调试属性，不承载颜色。
  */
 
 /** localStorage 键（旧版两档模式，仅作兼容读取）。 */
@@ -118,40 +120,72 @@ export const TINT_ANCHORS = {
   ],
 };
 
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
+/** 单调三次 Hermite（PCHIP）插值：锚点处一阶导连续、不过冲。 */
+function pchipEval(xs, ys, x) {
+  const n = xs.length;
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[n - 1]) return ys[n - 1];
 
-function mixAnchor(a, b, t) {
-  return {
-    accent: a.accent.map((v, i) => Math.round(lerp(v, b.accent[i], t))),
-    bgStart: a.bgStart.map((v, i) => Math.round(lerp(v, b.bgStart[i], t))),
-    bgEnd: a.bgEnd.map((v, i) => Math.round(lerp(v, b.bgEnd[i], t))),
-    glow: a.glow.map((v, i) => (i < 3 ? Math.round(lerp(v, b.glow[i], t)) : lerp(v, b.glow[i], t))),
-  };
-}
+  const h = new Array(n - 1);
+  const d = new Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    h[i] = xs[i + 1] - xs[i];
+    d[i] = (ys[i + 1] - ys[i]) / h[i];
+  }
+  const m = new Array(n);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) {
+      m[i] = 0;
+    } else {
+      const w1 = 2 * h[i] + h[i - 1];
+      const w2 = h[i] + 2 * h[i - 1];
+      m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+    }
+  }
 
+  let i = 0;
+  while (i < n - 2 && x > xs[i + 1]) i += 1;
+  const t = (x - xs[i]) / h[i];
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const h00 = 2 * t3 - 3 * t2 + 1;
+  const h10 = t3 - 2 * t2 + t;
+  const h01 = -2 * t3 + 3 * t2;
+  const h11 = t3 - t2;
+  return h00 * ys[i] + h10 * h[i] * m[i] + h01 * ys[i + 1] + h11 * h[i] * m[i + 1];
+}
 /**
  * 太阳高度角 → 连续天色令牌（accent / bgStart / bgEnd / glow）。
+ *
+ * 每个通道在锚点间做 PCHIP 插值：颜色连续、斜率也连续，跨锚点不会出现折角；
+ * RGB 通道与 glow alpha 分别插值，最后夹到合法范围。
  *
  * @param {number} h 太阳高度角（度）
  * @param {'light'|'dark'} [surface]
  */
 export function tintAt(h, surface = 'light') {
   const list = TINT_ANCHORS[surface] || TINT_ANCHORS.light;
-  const hv = Number.isFinite(h) ? h : 10;
-  if (hv <= list[0].h) return { ...list[0], accent: list[0].accent.slice(), bgStart: list[0].bgStart.slice(), bgEnd: list[0].bgEnd.slice(), glow: list[0].glow.slice() };
-  const last = list[list.length - 1];
-  if (hv >= last.h) return { ...last, accent: last.accent.slice(), bgStart: last.bgStart.slice(), bgEnd: last.bgEnd.slice(), glow: last.glow.slice() };
-  for (let i = 0; i < list.length - 1; i++) {
-    const p = list[i];
-    const q = list[i + 1];
-    if (hv >= p.h && hv <= q.h) {
-      const t = (hv - p.h) / (q.h - p.h);
-      return mixAnchor(p, q, t);
-    }
-  }
-  return { ...list[0] };
+  const xs = list.map((a) => a.h);
+  const hv = Math.min(Math.max(Number.isFinite(h) ? h : 10, xs[0]), xs[xs.length - 1]);
+  const channel = (key, idx, rounded = true) => {
+    const ys = list.map((a) => a[key][idx]);
+    const v = pchipEval(xs, ys, hv);
+    return rounded ? Math.min(255, Math.max(0, Math.round(v))) : Math.min(1, Math.max(0, v));
+  };
+  return {
+    h: hv,
+    accent: [channel('accent', 0), channel('accent', 1), channel('accent', 2)],
+    bgStart: [channel('bgStart', 0), channel('bgStart', 1), channel('bgStart', 2)],
+    bgEnd: [channel('bgEnd', 0), channel('bgEnd', 1), channel('bgEnd', 2)],
+    glow: [
+      channel('glow', 0),
+      channel('glow', 1),
+      channel('glow', 2),
+      Number(channel('glow', 3, false).toFixed(4)),
+    ],
+  };
 }
 
 /**
@@ -235,21 +269,22 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     }
   };
 
-  /** 把连续插值结果写进 CSS 变量（四个天色令牌 + 语义别名）。 */
+  /**
+   * 把连续插值结果写进四个注册天色变量。
+   *
+   * 只写 --tint-*：--accent / --accent-soft / --glow 由 tint.css 里的别名
+   * 引用注册变量，随浏览器对 --tint-* 的补间逐帧变化，不会出现部分元素
+   * 0ms 硬跳的割裂感。
+   */
   const applyTint = () => {
     const tint = tintAt(elevationDeg, surface);
-    const [r, g, b] = tint.accent;
     const [rr, gg, bb, ga] = tint.glow;
     const hex = (c) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
     root.style.setProperty('--tint-accent', hex(tint.accent));
     root.style.setProperty('--tint-bg-start', hex(tint.bgStart));
     root.style.setProperty('--tint-bg-end', hex(tint.bgEnd));
     root.style.setProperty('--tint-glow', `rgba(${rr}, ${gg}, ${bb}, ${ga.toFixed(3)})`);
-    root.style.setProperty('--accent', `rgb(${r}, ${g}, ${b})`);
-    root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.16)`);
-    root.style.setProperty('--glow', `rgba(${r}, ${g}, ${b}, 0.14)`);
   };
-
   const apply = () => {
     const nextSurface = targetSurface();
     mode = nextSurface;

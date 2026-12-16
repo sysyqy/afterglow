@@ -5,16 +5,16 @@
  * Worker 不可用时的同步回退，两条路共用这一份实现保证数值一致。
  */
 
-import { solarPosition } from './astro.js?v=202612161724';
-import { cloudLightColor, rgbToHex } from './optics.js?v=202612161724';
-import { buildTimeline, raymarchScore, summarizeTimeline } from './raymarch.js?v=202612161724';
+import { solarPosition } from './astro.js?v=202612162306';
+import { cloudLightColor, rgbToHex } from './optics.js?v=202612162306';
+import { buildTimeline, raymarchScore, summarizeTimeline } from './raymarch.js?v=202612162306';
 import {
   buildConsensus, modelOutcome, sunriseAdvanceMinutes,
-} from './scoring.js?v=202612161724';
-import { compass16, compassZh } from './compass.js?v=202612161724';
+} from './scoring.js?v=202612162306';
+import { compass16, compassZh } from './compass.js?v=202612162306';
 import {
   MODELS, MODEL_LABELS, MODEL_WEIGHTS, raymarchForModel,
-} from '../services/weather.js?v=202612161724';
+} from '../services/weather.js?v=202612162306';
 
 /** 本地时区偏移 → 时区标签。 */
 export function tzLabel(utcOffsetHours) {

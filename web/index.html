@@ -8,19 +8,19 @@
   <meta name="description" content="朝霞与晚霞预报：点击地图任意机位，实时推演 400 公里光路上的云层遮挡，三套数值模型独立评分，告诉你今天值不值得出门。">
   <title>afterglow · 朝霞与晚霞预报</title>
 
-  <link rel="manifest" href="manifest.webmanifest?v=202612161724">
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612161724">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612161724">
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612161724">
+  <link rel="manifest" href="manifest.webmanifest?v=202612162306">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612162306">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612162306">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612162306">
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.css">
 
-  <link rel="stylesheet" href="css/tokens.css?v=202612161724">
-  <link rel="stylesheet" href="css/tint.css?v=202612161724">
-  <link rel="stylesheet" href="css/layout.css?v=202612161724">
-  <link rel="stylesheet" href="css/components.css?v=202612161724">
-  <link rel="stylesheet" href="css/motion.css?v=202612161724">
-  <link rel="stylesheet" href="css/upgrade.css?v=202612161724">
+  <link rel="stylesheet" href="css/tokens.css?v=202612162306">
+  <link rel="stylesheet" href="css/tint.css?v=202612162306">
+  <link rel="stylesheet" href="css/layout.css?v=202612162306">
+  <link rel="stylesheet" href="css/components.css?v=202612162306">
+  <link rel="stylesheet" href="css/motion.css?v=202612162306">
+  <link rel="stylesheet" href="css/upgrade.css?v=202612162306">
 
   <style>
     /* MapLibre 控件位置：右下角，与左上角搜索框零重叠 */
@@ -141,9 +141,11 @@
       <!-- 空态：定位失败或未选择 -->
       <div id="empty-state" class="empty-state">
         <div class="empty-state-icon" aria-hidden="true">
+          <!-- 新品牌标：地平线霞光弧线 + 太阳微光（无横线） -->
           <svg viewBox="0 0 48 48" width="30" height="30" fill="none" aria-hidden="true">
-            <path d="M9 32a15 15 0 0 1 30 0" fill="currentColor" fill-opacity="0.9"/>
-            <path d="M5 32h38" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M7 35a17 17 0 0 1 34 0" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>
+            <circle cx="24" cy="14.6" r="4.7" fill="currentColor"/>
+            <path d="M15 37a9 9 0 0 0 18 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.35"/>
           </svg>
         </div>
         <!-- 标题已经被面板顶部 #place-name 显示（renderEmpty 同步了同一句），
@@ -271,6 +273,6 @@
 
   <div id="toast" class="toast glass-raised" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/main.js?v=202612161724"></script>
+  <script type="module" src="js/main.js?v=202612162306"></script>
 </body>
 </html>

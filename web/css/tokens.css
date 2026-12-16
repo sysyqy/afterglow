@@ -28,10 +28,12 @@
    --------------------------------------------------------------------------
    双层解耦主题：
      data-surface="light" | "dark"   表面可读层（决定玻璃基底与文字对比度）
-     data-sky="dawn|sunrise|day|golden|twilight|night"   天色氛围层（只管柔光与强调色）
+     天色氛围层：由 tint.css 的 --tint-accent / --tint-bg-start / --tint-bg-end /
+     --tint-glow 按太阳高度角连续插值驱动，不再是离散档位；data-sky 只保留作
+     调试属性，不再承载颜色。
 
    两层彻底分离：深夜强开浅色依然清爽通透，正午强开深色依然护眼柔和。
-   data-sky 永远只改 --accent 与 --glow，绝不动 --text / --surface。
+   天色变量永远只改强调色与柔光，绝不动 --text / --surface。
    ========================================================================== */
 
 :root {
@@ -77,12 +79,7 @@
   --dur-slow: 0.45s;
 
   /* ---------------------------------------------------------------- 层级 */
-  /* 第 2 节：天色变量由浏览器补间，1.2s 线性（锚点间已是线性插值） */
-  transition:
-    --accent var(--tint-dur, 1.2s) linear,
-    --accent-soft var(--tint-dur, 1.2s) linear,
-    --glow var(--tint-dur, 1.2s) linear;
-
+  /* 天色变量的 transition 统一由 tint.css 管理（只补间 --tint-* 四个注册变量） */
   --z-map: 1;
   --z-overlay: 20;
   --z-panel: 30;
@@ -213,49 +210,8 @@
    基准强调色是落日陶土橘红 #D97757
    ========================================================================== */
 
-[data-sky="dawn"] {
-  --accent: #C7748E;
-  --accent-soft: rgba(199, 116, 142, 0.16);
-  --glow: rgba(199, 116, 142, 0.20);
-}
-
-[data-sky="sunrise"] {
-  --accent: #E08663;
-  --accent-soft: rgba(224, 134, 99, 0.16);
-  --glow: rgba(224, 134, 99, 0.22);
-}
-
-[data-sky="day"] {
-  --accent: #D97757;
-  --accent-soft: rgba(217, 119, 87, 0.14);
-  --glow: rgba(217, 119, 87, 0.12);
-}
-
-[data-sky="golden"] {
-  --accent: #E08A3C;
-  --accent-soft: rgba(224, 138, 60, 0.18);
-  --glow: rgba(224, 138, 60, 0.28);
-}
-
-[data-sky="twilight"] {
-  --accent: #B96A8C;
-  --accent-soft: rgba(185, 106, 140, 0.16);
-  --glow: rgba(185, 106, 140, 0.22);
-}
-
-[data-sky="night"] {
-  --accent: #8E7AA8;
-  --accent-soft: rgba(142, 122, 168, 0.14);
-  --glow: rgba(142, 122, 168, 0.10);
-}
-
-/* 未设置 data-sky 时的兜底 */
-:root:not([data-sky]) {
-  --accent: #D97757;
-  --accent-soft: rgba(217, 119, 87, 0.14);
-  --glow: rgba(217, 119, 87, 0.12);
-}
-
+/* 天色颜色由 tint.css + state/theme.js 按太阳高度角连续插值驱动；
+   旧的 8 档 [data-sky="..."] 硬编码色块已删除，避免与连续插值抢 --accent。 */
 /* ==========================================================================
    语义色：与天色无关，恒定
    ========================================================================== */

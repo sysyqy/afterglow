@@ -11,19 +11,19 @@
  * 直接点击地图或搜索任意机位，绝不卡死在"正在定位"。
  */
 
-import { solarPosition } from './core/astro.js?v=202612161724';
-import { createMapController } from './map/controller.js?v=202612161724';
-import { createStarfield } from './map/starfield.js?v=202612161724';
-import { computeSlotsAsync } from './services/compute-client.js?v=202612161724';
-import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612161724';
-import { createSatelliteLayer } from './services/satellite.js?v=202612161724';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612161724';
-import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612161724';
-import { createTheme } from './state/theme.js?v=202612161724';
-import { createSettings } from './state/settings.js?v=202612161724';
-import { createFavorites } from './state/favorites.js?v=202612161724';
-import { createRenderer } from './ui/renderer.js?v=202612161724';
-import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612161724';
+import { solarPosition } from './core/astro.js?v=202612162306';
+import { createMapController } from './map/controller.js?v=202612162306';
+import { createStarfield } from './map/starfield.js?v=202612162306';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612162306';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612162306';
+import { createSatelliteLayer } from './services/satellite.js?v=202612162306';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612162306';
+import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612162306';
+import { createTheme } from './state/theme.js?v=202612162306';
+import { createSettings } from './state/settings.js?v=202612162306';
+import { createFavorites } from './state/favorites.js?v=202612162306';
+import { createRenderer } from './ui/renderer.js?v=202612162306';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612162306';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -37,6 +37,7 @@ const $ = (id) => document.getElementById(id);
 function main() {
   const root = document.documentElement;
   let mapCtrl = null;
+  let starfield = null;
 
   // ---------------------------------------------------------------- 设置与收藏
   const settings = createSettings();
@@ -47,11 +48,12 @@ function main() {
     initialSkyMode: initialSky === 'dark' || initialSky === 'light' ? initialSky : 'sky',
     onSurfaceChange: (surface) => {
       if (mapCtrl) mapCtrl.setSurface(surface);
+      if (starfield?.redraw) starfield.redraw();
     },
     // 主题切换后地图、星空与剖面图都要重绘（它们按 CSS 变量取色）
     onRedraw: () => {
       if (mapCtrl) mapCtrl.redrawTiles();
-      if (typeof starfield !== 'undefined' && starfield?.redraw) starfield.redraw();
+      if (starfield?.redraw) starfield.redraw();
       if (ui && typeof ui.redrawTheme === 'function') ui.redrawTheme();
     },
   });
@@ -158,15 +160,21 @@ function main() {
 
   // ---------------------------------------------------------------- 卫星图层
   // ---- 星空（3D 显示、2D 隐藏；跟着相机视角走）
-  const starfield = createStarfield(document.getElementById('starfield'), {
-    getCamera: () => ({
-      lon: mapCtrl.centerLon(),
-      lat: mapCtrl.centerLat(),
-      zoom: mapCtrl.zoom(),
-      fov: mapCtrl.verticalFovDeg(),
-      pitch: mapCtrl.pitchDeg(),
-      bearing: mapCtrl.bearingDeg(),
-    }),
+  starfield = createStarfield(document.getElementById('starfield'), {
+    getCamera: () => {
+      const center = mapCtrl.centerPx();
+      return {
+        lon: mapCtrl.centerLon(),
+        lat: mapCtrl.centerLat(),
+        zoom: mapCtrl.zoom(),
+        fov: mapCtrl.verticalFovDeg(),
+        pitch: mapCtrl.pitchDeg(),
+        bearing: mapCtrl.bearingDeg(),
+        // 主点跟随 MapLibre 相机中心：面板占位时地球视盘中心在 ~502px 而非 720px
+        cx: center.x,
+        cy: center.y,
+      };
+    },
   });
 
   /** 3D 模式（zoom < 10）显示星空，2D 平面隐藏。 */
@@ -175,8 +183,9 @@ function main() {
     starfield.setVisible(is3D);
     if (is3D) starfield.update();
   }
-  mapCtrl.map.on('move', syncStarfield);
-  mapCtrl.map.on('zoom', syncStarfield);
+  for (const ev of ['move', 'zoom', 'rotate', 'pitch', 'resize', 'load', 'style.load']) {
+    mapCtrl.map.on(ev, syncStarfield);
+  }
 
   // 晨昏线装饰层已按真机反馈移除（锯齿黑影 + 跨日界线折角橙线）。
   // 地球只留：底图 + 大气光晕 + 机位标点 + 太阳方位射线 + 卫星云图。
@@ -439,7 +448,7 @@ function main() {
     // 中心放在亚太（经度 125°E）——Himawari-9 覆盖区，开卫星云图时不会
     // 落在欧洲非洲的无覆盖区。旧值 flyTo(0, 20) 是 (lat=0, lon=20)，
     // 中心在非洲，enable() 直接判定无覆盖返回。
-    mapCtrl.flyTo(20, 125, 1.6, 0, { duration: 0 });
+    mapCtrl.flyTo(20, 125, 1.6, mapCtrl.panelInset(), { duration: 0 });
     syncStarfield();
 
     if (!navigator.geolocation) {
@@ -524,6 +533,7 @@ function main() {
       document.documentElement.style.setProperty('--panel-inset', `${inset}px`);
       mapCtrl.invalidate();
       mapCtrl.setPadding({ right: inset });
+      syncStarfield();
     });
   }
 

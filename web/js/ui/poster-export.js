@@ -14,7 +14,7 @@
 
 import {
   CLOUD_BASE_KM, CLOUD_TOP_KM, rayHeightKm, litCloudBaseHeight,
-} from '../core/raymarch.js?v=202612161724';
+} from '../core/raymarch.js?v=202612162306';
 
 /** 站点署名默认值。 */
 export const DEFAULT_AUTHOR = 'Afterglow · sysyqy.github.io/afterglow';
@@ -434,22 +434,31 @@ function authorLine(opts) {
 }
 
 function drawBrandMark(ctx, x, y, r, color) {
-  // 新品牌图标：地平线 + 升起的霞光半圆（与 web/assets/logo.svg 同构）
+  // 新品牌图标：地平线霞光弧线 + 太阳微光（与 web/assets/logo.svg 同构，无横线）
   ctx.save();
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  // 半圆太阳（从地平线升起）
-  ctx.beginPath();
-  ctx.arc(x, y + r * 0.2, r * 0.72, Math.PI, 0);
-  ctx.closePath();
-  ctx.fill();
-  // 地平线
-  ctx.lineWidth = Math.max(1.6, r * 0.16);
   ctx.lineCap = 'round';
+
+  // 次级霞光弧（更细、更淡，垫在主弧下方）
+  ctx.save();
+  ctx.globalAlpha = 0.36;
+  ctx.lineWidth = Math.max(1, r * 0.075);
   ctx.beginPath();
-  ctx.moveTo(x - r * 0.95, y + r * 0.24);
-  ctx.lineTo(x + r * 0.95, y + r * 0.24);
+  ctx.arc(x, y + r * 0.52, r * 0.80, (205 * Math.PI) / 180, (335 * Math.PI) / 180, false);
   ctx.stroke();
+  ctx.restore();
+
+  // 主地平线霞光弧（圆头端点）
+  ctx.lineWidth = Math.max(1.8, r * 0.175);
+  ctx.beginPath();
+  ctx.arc(x, y + r * 0.44, r * 0.88, (205 * Math.PI) / 180, (335 * Math.PI) / 180, false);
+  ctx.stroke();
+
+  // 太阳微光（实心圆，轻压在弧顶上方）
+  ctx.beginPath();
+  ctx.arc(x, y - r * 0.44, r * 0.21, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 

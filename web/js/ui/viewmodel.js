@@ -6,8 +6,8 @@
  * 正常由 workers/compute.worker.js 执行；这里保留同步构建作为回退与测试入口。
  */
 
-import { computeSlotView, tzLabel } from '../core/slotcalc.js?v=202612161724';
-import { SLOTS } from '../services/slots.js?v=202612161724';
+import { computeSlotView, tzLabel } from '../core/slotcalc.js?v=202612162306';
+import { SLOTS } from '../services/slots.js?v=202612162306';
 
 /**
  * 组装完整 ViewModel（同步回退路径）。

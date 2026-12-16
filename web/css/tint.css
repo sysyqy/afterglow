@@ -4,10 +4,13 @@
    与 data-surface（明暗）正交：这里只改色相，不改明度基底。
 
    旧版是 8 个离散 data-sky 档位，跨档时 --accent 立刻换值、视觉硬跳。
-   现在由 `web/js/state/theme.js` 的 `tintAt(h, surface)` 在两个相邻锚点间
-   对 --tint-accent / --tint-bg-start / --tint-bg-end / --tint-glow 做连续
-   插值并写入 :root 内联样式；CSS 只负责注册可补间属性与 fallback。
-   data-sky 仅保留为调试属性。
+   现在由 `web/js/state/theme.js` 的 `tintAt(h, surface)` 在色锚点之间用
+   单调三次 Hermite（PCHIP）连续插值，只写四个注册变量：
+     --tint-accent / --tint-bg-start / --tint-bg-end / --tint-glow
+   CSS 负责注册可补间属性、加统一 transition，并把 --accent / --glow /
+   --accent-soft 别名指向注册变量——别名不再由 JS 内联直写，避免一部分界面
+   在补间、另一部分界面瞬间硬跳（实测旧版 --accent 0ms 就跳到终值）。
+   data-sky 仅保留为调试属性，不再承载任何颜色。
    ========================================================================== */
 
 @property --tint-accent {
@@ -35,7 +38,8 @@
 }
 
 :root {
-  /* 过渡时长：拖动时间轴时由 JS 每帧写值，这里主要管切城市等跳变 */
+  /* 过渡时长：拖动时间轴时由 JS 每帧直写（--tint-dur: 0s），这里主要管切城市、
+     切时段、明暗切换等跳变，浏览器对四个注册色变量逐帧补间。 */
   --tint-dur: 0.9s;
   --tint-ease: cubic-bezier(0.22, 1, 0.36, 1);
   transition:
@@ -43,6 +47,11 @@
     --tint-bg-start var(--tint-dur) var(--tint-ease),
     --tint-bg-end var(--tint-dur) var(--tint-ease),
     --tint-glow var(--tint-dur) var(--tint-ease);
+
+  /* 语义别名：全部引用已注册的 --tint-*，随其补间同步变化 */
+  --accent: var(--tint-accent);
+  --glow: var(--tint-glow);
+  --accent-soft: color-mix(in srgb, var(--tint-accent) 16%, transparent);
 }
 
 /* 色调变量统一走 transition */
@@ -61,27 +70,6 @@ body,
     border-color var(--tint-dur) var(--tint-ease),
     color var(--tint-dur) var(--tint-ease),
     box-shadow var(--tint-dur) var(--tint-ease);
-}
-
-body::before {
-  transition: background var(--tint-dur) var(--tint-ease);
-}
-
-/* ==========================================================================
-   色调变量接入现有语义变量（fallback；运行时由 theme.js 写内联值覆盖）
-   ========================================================================== */
-
-:root {
-  --accent: var(--tint-accent, #D97757);
-  --glow: var(--tint-glow, rgba(217, 119, 87, 0.12));
-  --accent-soft: var(--tint-glow, rgba(217, 119, 87, 0.14));
-}
-
-/* 背景渐变：body::before 用连续插值出的起止色做全屏柔光 */
-body::before {
-  background:
-    radial-gradient(1100px 620px at 82% -14%, var(--tint-glow), transparent 62%),
-    linear-gradient(180deg, var(--tint-bg-start), var(--tint-bg-end));
 }
 
 /* ==========================================================================

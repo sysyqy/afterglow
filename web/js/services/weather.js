@@ -11,7 +11,7 @@
  * 内存与 localStorage 各存一份，刷新页面也能直接命中。
  */
 
-import { raymarch } from '../core/raymarch.js?v=202612161724';
+import { raymarch } from '../core/raymarch.js?v=202612162306';
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';

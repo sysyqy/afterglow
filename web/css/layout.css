@@ -43,10 +43,12 @@ body::before {
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  /* 连续天色：底色渐变也吃 --tint-bg-start/end，径向柔光吃补间后的 glow，
+     拖动时间轴 / 切城市时整页像天气 App 一样逐帧过渡，不靠 background 离散切换 */
   background:
     radial-gradient(1100px 620px at 82% -14%, var(--glow), transparent 62%),
-    radial-gradient(820px 520px at 8% 106%, var(--accent-soft), transparent 58%);
-  transition: background var(--dur-slow) var(--ease-out);
+    radial-gradient(820px 520px at 8% 106%, var(--accent-soft), transparent 58%),
+    linear-gradient(180deg, var(--tint-bg-start), var(--tint-bg-end));
 }
 
 /* ==========================================================================
