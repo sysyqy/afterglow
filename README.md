@@ -62,6 +62,7 @@
 | Open-Meteo Forecast 当前云量 | 欧洲/非洲卫星兜底 | 5×5 经纬格点 `current=cloud_cover`，作为云量分布参考，不冒充卫星红外图 |
 | [Nominatim](https://nominatim.openstreetmap.org/) / [Photon](https://photon.komoot.io/) | 地名搜索 | Nominatim 超时 3.5 秒；失败或空结果回退 Photon（5 秒） |
 | [Esri World Imagery](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) | 卫星影像底图 | 256 像素栅格瓦片，`maxzoom 18`；页面保留 Esri、Maxar、Earthstar Geographics 署名 |
+| [NASA Blue Marble](https://visibleearth.nasa.gov/collection/1484/blue-marble) | 低缩放地球昼面贴图 | 公有领域；`web/assets/earth-day.jpg` 4096×2048 等距圆柱投影，`zoom ≤ 4.35` 的 3D 球面与 85° 以上极冠补片共用，页面保留 NASA Blue Marble 署名 |
 | [OpenFreeMap](https://openfreemap.org/) | 矢量地名与国界/省界 | `tiles.openfreemap.org/planet` MVT 瓦片与 PBF 字体；中文名优先 `name:zh`，基于 OpenStreetMap 贡献者数据 |
 | [MapLibre GL JS 6.22.0](web/vendor/maplibre/) | 地图渲染引擎 | 本地托管 `maplibre-gl.mjs`、`maplibre-gl-worker.mjs`、`maplibre-gl.css`，不依赖外部 CDN |
 

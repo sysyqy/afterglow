@@ -201,88 +201,36 @@ body::before {
   flex-direction: column;
   border-radius: var(--radius-xl);
   overflow: hidden;
+  /* 只过渡 transform / opacity：旧版带 width 过渡会触发布局重排，折叠/展开整屏掉帧 */
   transition:
     transform var(--dur-base) var(--ease-ios),
-    opacity var(--dur-base) var(--ease-ios),
-    width var(--dur-base) var(--ease-ios);
+    opacity 220ms ease;
 }
 
-/* 第 5.1 节：折叠后只剩一条 56px 竖条（地点名 + 分数 + 展开按钮） */
+/* 折叠：面板保持原宽度整体滑出右缘，展开由独立圆形按钮 #panel-expand 承担 */
 .panel.is-collapsed {
-  width: 56px;
-}
-
-/* 只藏内容，保留 place-head（折叠按钮就在它里面，藏了就点不开了） */
-.panel.is-collapsed .panel-scroll > *:not(.place-head),
-.panel.is-collapsed .panel-footer,
-.panel.is-collapsed .place-meta,
-.panel.is-collapsed .place-updated {
-  display: none;
-}
-
-.panel.is-collapsed .panel-scroll {
-  padding: 0;
-  overflow: hidden;
-}
-
-.panel.is-collapsed .place-head {
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) 4px;
-  height: 100%;
-}
-
-.panel.is-collapsed .place-name {
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  font-size: var(--text-sm);
-  max-height: 180px;
-  overflow: hidden;
+  transform: translateX(calc(100% + 32px));
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
 }
 
 .panel.is-collapsed #btn-collapse svg {
   transform: rotate(180deg);
 }
 
-.collapse-score {
-  display: none;
-  font-size: var(--text-lg);
-  font-weight: 650;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
-
-.panel.is-collapsed .collapse-score {
-  display: block;
-}
-
 /* Bug 3：移动端彻底禁用桌面侧边栏折叠——真机截图里它把「正在定位」
    压成左下角一条竖排窄条。移动端只用标准底部三段式抽屉。 */
 @media (max-width: 768px) {
-  .panel.is-collapsed,
-  .panel.is-collapsed .place-head,
-  .panel.is-collapsed .place-name,
-  .panel.is-collapsed .panel-scroll {
-    width: auto;
-    writing-mode: horizontal-tb;
-    text-orientation: mixed;
-    max-height: none;
-    flex-direction: row;
-    padding: revert;
+  /* 移动端用底部抽屉，不折叠；折叠按钮只留给桌面端 */
+  .panel.is-collapsed {
+    transform: none;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
   }
-
-  .panel.is-collapsed .panel-scroll > *:not(.place-head),
-  .panel.is-collapsed .panel-footer,
-  .panel.is-collapsed .place-meta,
-  .panel.is-collapsed .place-updated,
-  .panel.is-collapsed .collapse-score {
-    display: revert;
-  }
-
-  #btn-collapse {
-    display: none;
-  }
+  #btn-collapse { display: none; }
+  #panel-expand { display: none !important; }
 }
 
 .panel-scroll {

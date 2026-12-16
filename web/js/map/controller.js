@@ -11,23 +11,27 @@
  * 坐标顺序：MapLibre 一律 `[lon, lat]`。对外接口传 `(lat, lon)`，在入口处转换。
  */
 
-import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612170122';
-import { compass16, compassZh } from '../core/compass.js?v=202612170122';
-import { renderNightOverlay, NIGHT_OVERLAY_W, NIGHT_OVERLAY_H } from './night-overlay.js?v=202612170122';
-import { moonPosition } from './starfield.js?v=202612170122';
+import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612170215';
+import { compass16, compassZh } from '../core/compass.js?v=202612170215';
+import { renderNightOverlay, nightOverlayColorAtElevation, NIGHT_OVERLAY_W, NIGHT_OVERLAY_H } from './night-overlay.js?v=202612170215';
+import { moonPosition } from './starfield.js?v=202612170215';
 
 export { compass16, compassZh };
 
 const IMAGERY_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const GLOBE_IMAGE_URL = new URL('../../assets/earth-day.jpg', import.meta.url).href;
 const VECTOR_TILES = 'https://tiles.openfreemap.org/planet';
 const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
 const ATTRIBUTION = 'Imagery &copy; Esri, Maxar, Earthstar Geographics &mdash; '
   + 'Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, '
-  + '<a href="https://openfreemap.org/">OpenFreeMap</a>';
+  + '<a href="https://openfreemap.org/">OpenFreeMap</a> &mdash; '
+  + 'Globe texture NASA Blue Marble';
 
 const LAYER = {
+  globe: 'globe-imagery',
   imagery: 'satellite-imagery',
+  rayGlow: 'sun-ray-glow',
   night: 'night-shading',
   pin: 'site-pin',
   pinLabel: 'site-label',
@@ -40,6 +44,7 @@ const LAYER = {
 };
 
 const SRC = {
+  globe: 'globe-imagery-src',
   imagery: 'satellite-imagery',
   night: 'night-shading',
   vector: 'openmaptiles',
@@ -262,8 +267,13 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     glyphs: GLYPHS,
     transition: { duration: 0, delay: 0 },
     sources: {
+      [SRC.globe]: {
+        type: 'image',
+        url: GLOBE_IMAGE_URL,
+        coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]],
+      },
       [SRC.imagery]: {
-        type: 'raster', tiles: [IMAGERY_TILES], tileSize: 256, maxzoom: 19, attribution: ATTRIBUTION,
+        type: 'raster', tiles: [IMAGERY_TILES], tileSize: 256, minzoom: 4.35, maxzoom: 19, attribution: ATTRIBUTION,
       },
       [SRC.night]: {
         type: 'canvas',
@@ -282,13 +292,30 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     layers: [
       {
         id: 'sky-background',
+        // 极冠空洞底色：随太阳直射点与南北极动态更新，避免出现亮色"蛋壳"或异色圆盘
         type: 'background',
-        paint: { 'background-color': '#e6edf6' },
+        paint: { 'background-color': '#0a1526' },
+      },
+      {
+        id: LAYER.globe,
+        type: 'raster',
+        source: SRC.globe,
+        maxzoom: 4.35,
+        paint: {
+          'raster-fade-duration': 0,
+          'raster-resampling': 'linear',
+          'raster-opacity': 1,
+          'raster-saturation': -0.04,
+          'raster-contrast': 0.03,
+          'raster-brightness-min': 0.0,
+          'raster-brightness-max': 0.93,
+        },
       },
       {
         id: LAYER.imagery,
         type: 'raster',
         source: SRC.imagery,
+        minzoom: 4.35,
         paint: {
           'raster-fade-duration': 0,
           'raster-resampling': 'linear',
@@ -324,15 +351,28 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       ...boundaryLayers(),
       ...placeLabelLayers(),
       {
+        id: LAYER.rayGlow,
+        type: 'line',
+        source: SRC.ray,
+        layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#FFC58A',
+          'line-width': ['interpolate', ['linear'], ['zoom'], RAY_MIN_ZOOM, 6, 14, 14],
+          'line-opacity': 0.32,
+          'line-blur': ['interpolate', ['linear'], ['zoom'], RAY_MIN_ZOOM, 5, 14, 10],
+          'line-dasharray': [0.55, 2.4],
+        },
+      },
+      {
         id: LAYER.ray,
         type: 'line',
         source: SRC.ray,
-        layout: { visibility: 'none' },
+        layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#FF8A3D',
-          'line-width': ['interpolate', ['linear'], ['zoom'], RAY_MIN_ZOOM, 1.5, 14, 3.5],
-          'line-opacity': 0.9,
-          'line-dasharray': [2, 2],
+          'line-color': '#FFE4C4',
+          'line-width': ['interpolate', ['linear'], ['zoom'], RAY_MIN_ZOOM, 1.4, 14, 2.6],
+          'line-opacity': 0.92,
+          'line-dasharray': [0.55, 2.4],
         },
       },
       {
@@ -359,6 +399,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         type: 'symbol',
         source: SRC.pinLabel,
         layout: {
+          visibility: 'none',
           'text-field': ['get', 'label'],
           'text-size': 12,
           'text-font': ['Noto Sans Bold'],
@@ -429,12 +470,15 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     maxZoom: 19,
     maxTileCacheSize: 384,
     refreshExpiredTiles: false,
-    fadeDuration: 0,
+    // 符号淡入淡出 220ms：旧版 0 会让地名在旋转/碰撞判定切换时硬闪
+    fadeDuration: 220,
     // 锁定俯仰/旋转：限制最大俯仰角、关闭拖拽旋转与触摸倾斜，北向稳定不晕
     maxPitch: MAX_PITCH,
     minPitch: 0,
     pitch: 0,
     bearing: 0,
+    // 原生 dragPan 角速度过快且无轻惯性；改用下面的自定义拖拽（接近谷歌地球手感）
+    dragPan: false,
     dragRotate: false,
     pitchWithRotate: false,
     touchPitch: false,
@@ -447,22 +491,89 @@ export function createMapController({ containerId, onPick, onUserInput }) {
   // 滚轮、双指和键盘已经能缩放，少一组浮层后地球左侧更干净。
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
 
-  const skySpecFor = (surf) => (surf === 'dark' ? {
+  // ---- 自定义拖拽：灵敏度 0.62、短惯性、拖后抑制误触 click；不改变双指缩放/滚轮缩放
+  (() => {
+    const el = map.getCanvasContainer();
+    const pointers = new Map();
+    let drag = null;
+    let suppressClick = false;
+    const degPerPx = () => {
+      const z = map.getZoom();
+      const r = 256 * Math.pow(2, z) / Math.PI;
+      return 57.29578 / Math.max(r, 1);
+    };
+    const clampLon = (lon) => ((lon + 540) % 360) - 180;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target?.closest?.('.maplibregl-ctrl')) return;
+      pointers.set(e.pointerId, true);
+      if (pointers.size > 1) { drag = null; return; }
+      drag = {
+        id: e.pointerId, x: e.clientX, y: e.clientY,
+        lastX: e.clientX, lastY: e.clientY, lastT: performance.now(),
+        vLon: 0, vLat: 0, moved: false,
+      };
+      try { el.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+      try { map.stop(); } catch { /* 忽略 */ }
+    }, { capture: true });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.lastX;
+      const dy = e.clientY - drag.lastY;
+      if (!dx && !dy) return;
+      const now = performance.now();
+      const dt = Math.max(8, now - drag.lastT);
+      drag.lastX = e.clientX; drag.lastY = e.clientY; drag.lastT = now;
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
+      const k = degPerPx() * 0.62;
+      const dLon = -dx * k;
+      const dLat = dy * k;
+      const c = map.getCenter();
+      map.jumpTo({
+        center: [clampLon(c.lng + dLon), Math.max(-84.8, Math.min(84.8, c.lat + dLat))],
+      });
+      drag.vLon = drag.vLon * 0.7 + (dLon / dt) * 0.3;
+      drag.vLat = drag.vLat * 0.7 + (dLat / dt) * 0.3;
+    }, { capture: true });
+    const endDrag = (e) => {
+      if (!drag || e.pointerId !== drag.id) { pointers.delete(e.pointerId); return; }
+      const d = drag;
+      drag = null;
+      pointers.delete(e.pointerId);
+      try { el.releasePointerCapture(e.pointerId); } catch { /* 忽略 */ }
+      if (!d.moved) return;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 80);
+      // 轻惯性：松手前 90ms 内仍在滑动才续滑 300ms
+      if (performance.now() - d.lastT < 90 && Math.abs(d.vLon) + Math.abs(d.vLat) > 0.00015) {
+        const c = map.getCenter();
+        map.easeTo({
+          center: [clampLon(c.lng + d.vLon * 150), Math.max(-84.8, Math.min(84.8, c.lat + d.vLat * 110))],
+          duration: 300,
+          easing: (t) => 1 - Math.pow(1 - t, 3),
+        });
+      }
+    };
+    el.addEventListener('pointerup', endDrag, { capture: true });
+    el.addEventListener('pointercancel', endDrag, { capture: true });
+    el.addEventListener('click', (e) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }, true);
+    el.addEventListener('dragstart', (e) => e.preventDefault());
+  })();
+
+  // 太空背景不分浅色/深色主题：始终是深空 + 大气蓝边（浅色只改 UI 面板）
+  const skySpecFor = () => ({
     'sky-color': 'rgba(6, 11, 24, 0)',
-    'horizon-color': 'rgba(92, 154, 255, 0.26)',
-    'fog-color': 'rgba(40, 78, 160, 0.05)',
-    'sky-horizon-blend': 0.04,
-    'horizon-fog-blend': 0.07,
-    'fog-ground-blend': 0.04,
-    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.16, 4, 0.08, 7, 0.02, 9, 0],
-  } : {
-    'sky-color': 'rgba(6, 11, 24, 0)',
-    'horizon-color': 'rgba(126, 178, 245, 0.20)',
-    'fog-color': 'rgba(110, 150, 210, 0.04)',
+    'horizon-color': 'rgba(110, 172, 255, 0.26)',
+    'fog-color': 'rgba(60, 110, 200, 0.05)',
     'sky-horizon-blend': 0.04,
     'horizon-fog-blend': 0.06,
     'fog-ground-blend': 0.04,
-    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.13, 4, 0.06, 7, 0.015, 9, 0],
+    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.18, 4, 0.08, 7, 0.02, 9, 0],
   });
 
   const refreshNightTexture = () => {
@@ -505,16 +616,27 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     }]);
   };
 
+  /** 极冠空洞（Web Mercator 85° 以北/以南）用当前半球的极地固有色 + 夜半球遮罩合成底色。 */
+  const updatePolarBackground = () => {
+    try {
+      if (!map.getLayer('sky-background')) return;
+      let lat = 0;
+      try { lat = Number(map.getCenter().lat) || 0; } catch { /* 忽略 */ }
+      const north = lat >= 0;
+      const elev = (north ? 1 : -1) * (subsolar?.declinationDeg || 0);
+      const base = north ? [198, 219, 228] : [228, 237, 241];
+      const [r, g, b, a] = nightOverlayColorAtElevation(elev);
+      const mix = (baseV, shadeV) => Math.round(baseV * (1 - a) + shadeV * a);
+      map.setPaintProperty('sky-background', 'background-color',
+        `rgb(${mix(base[0], r)},${mix(base[1], g)},${mix(base[2], b)})`);
+    } catch { /* 忽略 */ }
+  };
+
   const applySky = () => {
     try {
-      map.setSky(skySpecFor(surfaceMode));
+      map.setSky(skySpecFor());
     } catch { /* 旧内核无 setSky 时保留默认大气 */ }
-    try {
-      if (map.getLayer('sky-background')) {
-        map.setPaintProperty('sky-background', 'background-color',
-          surfaceMode === 'dark' ? '#08111f' : '#e6edf6');
-      }
-    } catch { /* 忽略 */ }
+    updatePolarBackground();
   };
 
   const applyLayerPrefs = () => {
@@ -557,6 +679,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       subsolar = { ...next, lonRad: next.lonDeg * Math.PI / 180 };
       renderNightOverlay(nightCanvas, subsolar);
       refreshNightTexture();
+      updatePolarBackground();
     }
     updateCelestial(d);
   };
@@ -584,6 +707,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     syncRayVisibility();
   });
   map.on('zoom', syncRayVisibility);
+  map.on('moveend', updatePolarBackground);
   map.on('resize', () => {
     // 跨桌面/移动断点时 panelInset 会变（桌面右栏 → 移动底部抽屉），
     // 必须重算 right，不能沿用旧的 436px 把移动端地球中心顶出屏幕。
@@ -615,10 +739,163 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     const show = rayWanted && map.getZoom() >= RAY_MIN_ZOOM;
     const vis = show ? 'visible' : 'none';
     if (map.getLayer(LAYER.ray) && map.getLayoutProperty(LAYER.ray, 'visibility') !== vis) {
-      map.setLayoutProperty(LAYER.ray, 'visibility', vis);
-      map.setLayoutProperty(LAYER.rayLabel, 'visibility', vis);
+      for (const id of [LAYER.rayGlow, LAYER.ray, LAYER.rayLabel]) {
+        try { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis); } catch { /* 忽略 */ }
+      }
     }
   }
+
+  // ---- 极冠补片：MapLibre globe 栅格只铺到 ±85.0511°，极地会露出背景空洞（"北极不在一个图层"）。
+  // 用同一张 Blue Marble 纹理生成极冠圆盘，在 2D 覆盖层按当前投影的极圈多边形填充，并按夜半球遮罩着色。
+  const polarCanvas = document.createElement('canvas');
+  polarCanvas.id = 'polar-cap-overlay';
+  polarCanvas.setAttribute('aria-hidden', 'true');
+  Object.assign(polarCanvas.style, {
+    position: 'fixed', inset: '0', width: '100%', height: '100%',
+    pointerEvents: 'none', zIndex: '4',
+  });
+  document.body.appendChild(polarCanvas);
+  const polarCtx = polarCanvas.getContext('2d');
+  const polarView = { w: 0, h: 0, dpr: 1 };
+  const polarTex = { north: null, south: null };
+  let polarDirty = null;
+  const sizePolarCanvas = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (polarView.w === w && polarView.h === h && polarView.dpr === dpr) return;
+    polarView.w = w; polarView.h = h; polarView.dpr = dpr;
+    polarCanvas.width = Math.max(1, Math.round(w * dpr));
+    polarCanvas.height = Math.max(1, Math.round(h * dpr));
+    polarCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  sizePolarCanvas();
+  window.addEventListener('resize', sizePolarCanvas);
+
+  function buildPolarTexture(img, north) {
+    const S = 512;
+    const cv = document.createElement('canvas');
+    cv.width = S; cv.height = S;
+    const c2 = cv.getContext('2d');
+    let src;
+    try {
+      const tmp = document.createElement('canvas');
+      tmp.width = img.width; tmp.height = img.height;
+      const tc = tmp.getContext('2d', { willReadFrequently: true });
+      tc.drawImage(img, 0, 0);
+      src = tc.getImageData(0, 0, img.width, img.height).data;
+    } catch { return null; }
+    const W = img.width; const H = img.height;
+    const out = c2.createImageData(S, S);
+    const d = out.data;
+    const deg = Math.PI / 180;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const nx = ((x + 0.5) / S) * 2 - 1;
+        const ny = ((y + 0.5) / S) * 2 - 1;
+        const rr = Math.hypot(nx, ny);
+        const o = (y * S + x) * 4;
+        if (rr > 1) { d[o + 3] = 0; continue; }
+        const theta = rr * 6.0 * deg; // 极圈 84.0° → 极点：不透明盖住 85° 空洞，外圈 1° 羽化落在真实影像上
+        const lat = north ? (Math.PI / 2 - theta) : (-Math.PI / 2 + theta);
+        const lon = Math.atan2(nx, -ny);
+        let sx = Math.floor((lon / (2 * Math.PI) + 0.5) * W);
+        if (sx < 0) sx += W;
+        if (sx >= W) sx -= W;
+        const sy = Math.max(0, Math.min(H - 1, Math.floor((Math.PI / 2 - lat) / Math.PI * H)));
+        const si = (sy * W + sx) * 4;
+        d[o] = src[si]; d[o + 1] = src[si + 1]; d[o + 2] = src[si + 2];
+        // 外缘 16% 做羽化透明，让补片边缘和下方 85° 影像柔和融合，不出现圆形接缝
+        const fade = rr <= 0.83 ? 1 : Math.max(0, 1 - (rr - 0.83) / 0.17);
+        d[o + 3] = Math.round(fade * fade * (3 - 2 * fade) * 255);
+      }
+    }
+    c2.putImageData(out, 0, 0);
+    return cv;
+  }
+  const polarImg = new Image();
+  polarImg.crossOrigin = 'anonymous';
+  polarImg.onload = () => {
+    try { polarTex.north = buildPolarTexture(polarImg, true); } catch { /* 忽略 */ }
+    try { polarTex.south = buildPolarTexture(polarImg, false); } catch { /* 忽略 */ }
+  };
+  polarImg.src = GLOBE_IMAGE_URL;
+
+  const clearPolarOverlay = () => {
+    if (!polarDirty) return;
+    polarCtx.clearRect(polarDirty.x - 2, polarDirty.y - 2, polarDirty.w + 4, polarDirty.h + 4);
+    polarDirty = null;
+  };
+
+  const drawPolarOverlay = () => {
+    sizePolarCanvas();
+    const z = map.getZoom();
+    const c0 = map.getCenter();
+    const north = c0.lat > 50;
+    const south = c0.lat < -50;
+    if (z > 6.2 || (!north && !south)) { clearPolarOverlay(); return; }
+    let pole;
+    try { pole = map.project([0, north ? 90 : -90]); } catch { clearPolarOverlay(); return; }
+    const px0 = Number.isFinite(pole?.x) ? pole.x : (Array.isArray(pole) ? pole[0] : NaN);
+    const py0 = Number.isFinite(pole?.y) ? pole.y : (Array.isArray(pole) ? pole[1] : NaN);
+    if (!Number.isFinite(px0) || !Number.isFinite(py0)) { clearPolarOverlay(); return; }
+    const ring = [];
+    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+    for (let i = 0; i < 48; i++) {
+      const lon = (i / 48) * 360;
+      const lat = north ? 84.0 : -84.0;
+      const p = map.project([lon, lat]);
+      const x = Number.isFinite(p?.x) ? p.x : (Array.isArray(p) ? p[0] : NaN);
+      const y = Number.isFinite(p?.y) ? p.y : (Array.isArray(p) ? p[1] : NaN);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) { clearPolarOverlay(); return; }
+      ring.push([x, y]);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (maxX < -60 || minX > polarView.w + 60 || maxY < -60 || minY > polarView.h + 60) {
+      clearPolarOverlay(); return;
+    }
+    if (maxX - minX > polarView.w * 2.2) { clearPolarOverlay(); return; }
+    clearPolarOverlay();
+    const w = maxX - minX;
+    const h = maxY - minY;
+    if (w < 2 || h < 2) return;
+    const ctx = polarCtx;
+    const path = () => {
+      ctx.beginPath();
+      for (let i = 0; i < ring.length; i++) {
+        if (i === 0) ctx.moveTo(ring[i][0], ring[i][1]);
+        else ctx.lineTo(ring[i][0], ring[i][1]);
+      }
+      ctx.closePath();
+    };
+    ctx.save();
+    path();
+    ctx.clip();
+    const tex = north ? polarTex.north : polarTex.south;
+    if (tex) ctx.drawImage(tex, minX, minY, w, h);
+    else { ctx.fillStyle = north ? '#c7dbe6' : '#e6eff4'; ctx.fillRect(minX, minY, w, h); }
+    const decl = Number(subsolar?.declinationDeg) || 0;
+    const elev = (north ? 1 : -1) * decl;
+    const [nr, ng, nb, na] = nightOverlayColorAtElevation(elev);
+    if (na > 0.01) {
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = `rgba(${nr},${ng},${nb},${na})`;
+      ctx.fillRect(minX - 2, minY - 2, w + 4, h + 4);
+    }
+    ctx.restore();
+    // 不再描边：极圈边缘靠纹理和夜色自然融合，描一圈灰线反而像"补丁"
+    polarDirty = {
+      x: Math.max(0, Math.floor(minX) - 4),
+      y: Math.max(0, Math.floor(minY) - 4),
+      w: Math.ceil(w) + 8,
+      h: Math.ceil(h) + 8,
+    };
+  };
+  map.on('render', drawPolarOverlay);
+  map.on('resize', sizePolarCanvas);
 
   return {
     map,
@@ -681,11 +958,8 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         geometry: { type: 'Point', coordinates: [lon, lat] },
         properties: {},
       }]);
-      setData(SRC.pinLabel, label ? [{
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [lon, lat] },
-        properties: { label: String(label) },
-      }] : []);
+      // 地图上不再叠第二份地名文字：城市本身已有矢量标注，重复标注会挤成一团
+      setData(SRC.pinLabel, []);
       if (typeof zoom === 'number') this.flyTo(lat, lon, zoom);
     },
 
@@ -966,8 +1240,8 @@ function placeLabelLayers() {
       'text-field': textField,
       'text-font': [font],
       'text-size': ['interpolate', ['linear'], ['zoom'], minzoom, size, 12, size + 3],
-      'text-padding': 8,
-      'text-max-width': 8,
+      'text-padding': 5,
+      'text-max-width': 7,
       'text-allow-overlap': false,
       ...extras,
     },
@@ -975,14 +1249,15 @@ function placeLabelLayers() {
   });
   return [
     layer('label-country', 0, ['==', ['get', 'class'], 'country'], 11, 'Noto Sans Bold', {}, 6),
-    layer('label-state', 2, ['==', ['get', 'class'], 'state'], 11, 'Noto Sans Regular', {}, 9),
+    layer('label-state', 3.8, ['==', ['get', 'class'], 'state'], 11, 'Noto Sans Regular', {}, 8),
     // 三层城市标签必须互斥：旧版都匹配 class=city 的全部要素，
     // 同一城市在三个图层各画一遍，低倍率下文字叠成一团（用户截图"名字挤在一起"）。
+    // 球面视角只保留大国 + 头部城市，减少旋转时每帧碰撞计算与闪烁。
     layer('label-city-major', 1.6, ['all', ['==', ['get', 'class'], 'city'], ['<=', ['get', 'rank'], 2]], 11, 'Noto Sans Bold'),
-    layer('label-city', 3.6, ['all', ['==', ['get', 'class'], 'city'], ['>', ['get', 'rank'], 2], ['<=', ['get', 'rank'], 5]], 11, 'Noto Sans Regular'),
-    layer('label-city-all', 6.5, ['all', ['==', ['get', 'class'], 'city'], ['>', ['get', 'rank'], 5]], 11, 'Noto Sans Regular'),
-    layer('label-town', 7, ['==', ['get', 'class'], 'town'], 11, 'Noto Sans Regular'),
-    layer('label-village', 9.5, ['==', ['get', 'class'], 'village'], 10, 'Noto Sans Regular'),
+    layer('label-city', 4.2, ['all', ['==', ['get', 'class'], 'city'], ['>', ['get', 'rank'], 2], ['<=', ['get', 'rank'], 5]], 11, 'Noto Sans Regular'),
+    layer('label-city-all', 7.2, ['all', ['==', ['get', 'class'], 'city'], ['>', ['get', 'rank'], 5]], 11, 'Noto Sans Regular'),
+    layer('label-town', 8.2, ['==', ['get', 'class'], 'town'], 11, 'Noto Sans Regular'),
+    layer('label-village', 10, ['==', ['get', 'class'], 'village'], 10, 'Noto Sans Regular'),
   ];
 }
 

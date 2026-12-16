@@ -169,18 +169,31 @@ const pre = await page.evaluate(() => ({
 }));
 await page.click('#btn-collapse');
 await page.waitForTimeout(900);
-const post = await page.evaluate(() => ({
-  panelW: document.getElementById('panel').offsetWidth,
-  collapsed: document.getElementById('panel').classList.contains('is-collapsed'),
-  saved: localStorage.getItem('afterglow.panel-collapsed'),
-  ariaExpanded: document.getElementById('btn-collapse').getAttribute('aria-expanded'),
-}));
-notes.push(`A9 折叠: 面板宽 ${pre.panelW}→${post.panelW}  collapsed=${post.collapsed} `
+const post = await page.evaluate(() => {
+  const panel = document.getElementById('panel');
+  const cs = getComputedStyle(panel);
+  const exp = document.getElementById('panel-expand');
+  return {
+    panelW: panel.offsetWidth,
+    collapsed: panel.classList.contains('is-collapsed'),
+    saved: localStorage.getItem('afterglow.panel-collapsed'),
+    ariaExpanded: document.getElementById('btn-collapse').getAttribute('aria-expanded'),
+    visibility: cs.visibility,
+    opacity: cs.opacity,
+    expandVisible: exp ? getComputedStyle(exp).visibility : 'missing',
+  };
+});
+notes.push(`A9 折叠: 面板宽 ${pre.panelW}→${post.panelW} collapsed=${post.collapsed} `
+  + `visibility=${post.visibility} opacity=${post.opacity} expand=${post.expandVisible} `
   + `localStorage=${post.saved} aria-expanded=${post.ariaExpanded}`);
-if (post.panelW !== 52) fails.push(`A9 折叠后面板宽 ${post.panelW}，应为 52`);
+// 新版折叠：面板保持原宽整块滑出（不再压成 52px 竖条），右上独立圆形展开钮接管展开
+if (!post.collapsed) fails.push('A9 折叠状态 class 未加上');
+if (post.visibility !== 'hidden') fails.push(`A9 折叠后面板应隐藏，实得 visibility=${post.visibility}`);
+if (post.panelW !== pre.panelW) fails.push(`A9 折叠不应改变面板宽度 ${pre.panelW}→${post.panelW}`);
+if (post.expandVisible !== 'visible') fails.push(`A9 折叠后展开按钮不可见：${post.expandVisible}`);
 if (post.saved !== '1') fails.push('A9 折叠状态没存 localStorage');
 await page.screenshot({ path: path.join(OUT, 'a9-collapsed.png') });
-await page.click('#btn-collapse');
+await page.click('#panel-expand');
 await page.waitForTimeout(700);
 
 // ============ A11 搜索框文案 ============

@@ -29,13 +29,14 @@ function smoothstep(v) { const t = clamp01(v); return t * t * (3 - 2 * t); }
 
     // 夜侧遮罩：+2° 开始出现，-11° 达到最深
     const t = smoothstep((1.8 - elev) / 12.2);
-    let r = 5, g = 9, b = 24;
-    let a = 0.87 * t;
+    // 夜侧保留约 22% 地表细节：纯黑球体看不出大陆轮廓，也浪费 Blue Marble 底图
+    let r = 8, g = 15, b = 36;
+    let a = 0.80 * t;
 
-    // 民用暮光暖带（贴近地平线，橙红）
-    const warm = Math.exp(-Math.pow((elev + 1.5) / 2.5, 2)) * 0.20;
+    // 民用暮光暖带（贴近地平线，橙红）——比旧版收窄减淡，避免一条突兀的"橙紫光带"
+    const warm = Math.exp(-Math.pow((elev + 1.4) / 2.1, 2)) * 0.14;
     // 航海暮光紫带（更高一层，粉紫）
-    const violet = Math.exp(-Math.pow((elev + 4.8) / 3.4, 2)) * 0.12;
+    const violet = Math.exp(-Math.pow((elev + 4.6) / 3.0, 2)) * 0.085;
     // 先叠暖带，再叠紫带
     const layers = [
       [warm, 255, 146, 90],
@@ -56,6 +57,16 @@ function smoothstep(v) { const t = clamp01(v); return t * t * (3 - 2 * t); }
     lutA[i] = Math.round(clamp01(a) * 255);
   }
 })();
+
+/**
+ * 按太阳高度角（度）取夜半球遮罩 RGBA 颜色。
+ * 用于把地球极冠空洞的底色与夜半球过渡带对齐。
+ */
+export function nightOverlayColorAtElevation(elevDeg) {
+  const sinE = Math.sin(Math.max(-90, Math.min(90, elevDeg)) * RAD);
+  const idx = Math.max(0, Math.min(NLUT - 1, Math.round((sinE + 1) * 0.5 * (NLUT - 1))));
+  return [lutR[idx], lutG[idx], lutB[idx], lutA[idx] / 255];
+}
 
 /**
  * 把给定太阳直射点画到离屏 canvas 上。

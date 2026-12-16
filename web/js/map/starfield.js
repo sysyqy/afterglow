@@ -46,7 +46,7 @@ import {
   sunApparent,
   solarPosition,
   refractionSaemundsson,
-} from '../core/astro.js?v=202612170122';
+} from '../core/astro.js?v=202612170215';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
@@ -708,6 +708,9 @@ uniform float uCssW;
 uniform float uCssH;
 uniform float uFocal;
 uniform float uDpr;
+uniform vec2 uSunPos;
+uniform float uSunRadius;
+uniform float uSunOn;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -716,48 +719,63 @@ float hash21(vec2 p) {
 }
 
 void main() {
-  vec2 p = vec2((vUv.x - 0.5) * uAspect, (1.0 - vUv.y) - 0.42);
-  float denom = 0.62 * sqrt(uAspect * uAspect + 1.0);
-  float d = clamp(length(p) / denom, 0.0, 1.2);
-  vec3 col;
-  if (uLight > 0.5) {
-    vec3 c0 = vec3(0.933, 0.945, 0.969);
-    vec3 c1 = vec3(0.910, 0.925, 0.953);
-    vec3 c2 = vec3(0.886, 0.902, 0.937);
-    vec3 c3 = vec3(0.858, 0.878, 0.918);
-    col = mix(c0, c1, smoothstep(0.0, 0.42, d));
-    col = mix(col, c3, smoothstep(0.78, 1.0, d));
-  } else {
-    vec3 c0 = vec3(0.035, 0.050, 0.105);
-    vec3 c1 = vec3(0.022, 0.036, 0.079);
-    vec3 c2 = vec3(0.013, 0.022, 0.050);
-    vec3 c3 = vec3(0.008, 0.012, 0.028);
-    col = mix(c0, c1, smoothstep(0.0, 0.42, d));
-    col = mix(col, c2, smoothstep(0.42, 0.78, d));
-    col = mix(col, c3, smoothstep(0.78, 1.0, d));
+  // 太空永远是深空：浅色主题只影响界面面板，不再把背景刷成灰白"蛋壳"
+  vec2 p = vec2((vUv.x - 0.5) * uAspect, (1.0 - vUv.y) - 0.5);
+  float denom = 0.78 * sqrt(uAspect * uAspect + 1.0);
+  float d = clamp(length(p) / denom, 0.0, 1.0);
+  vec3 c0 = vec3(0.022, 0.038, 0.084);
+  vec3 c1 = vec3(0.011, 0.021, 0.050);
+  vec3 c2 = vec3(0.004, 0.007, 0.018);
+  vec3 col = mix(c0, c1, smoothstep(0.0, 0.52, d));
+  col = mix(col, c2, smoothstep(0.52, 1.0, d));
 
-    // 真实银道面（IAU J2000）：北银极与银心方向投影到当前摄像机
-    vec2 px = vec2(gl_FragCoord.x / uDpr, uCssH - gl_FragCoord.y / uDpr);
-    float xr = (px.x - uCx) / uFocal;
-    float yr = -(px.y - uCy) / uFocal;
-    vec3 dir = normalize(uRowX * xr + uRowY * yr + uRowF);
-    float sinB = dot(dir, vec3(-0.86767, -0.19808, 0.45600));
-    float b = asin(clamp(sinB, -1.0, 1.0));
-    float c = dot(dir, vec3(-0.05487, -0.87344, -0.48381));
-    float core = pow(max(c, 0.0), 3.0);
+  // 极淡的冷蓝星云起伏，避免纯色渐变发闷
+  float neb = 0.5 + 0.5 * sin(p.x * 5.3 + 1.3) * sin(p.y * 4.1 - 0.4);
+  col += vec3(0.005, 0.009, 0.022) * neb * (1.0 - d * 0.6);
 
-    // 银河大带：宽的冷银白底 + 银心暖色增亮
-    float band = exp(-pow(b / 0.19, 2.0));
-    float bandWide = exp(-pow(b / 0.36, 2.0));
-    float dustWave = b + 0.025 * sin(dir.x * 17.0 + dir.z * 9.0)
-      + 0.015 * sin(dir.y * 31.0);
-    float dust = exp(-pow(dustWave / 0.032, 2.0)) * band;
-    float dust2 = exp(-pow((dustWave * 1.6 + 0.035) / 0.020, 2.0)) * band;
-    float glow = (band * (0.085 + 0.18 * core) + bandWide * 0.035) * (1.0 - 0.80 * dust - 0.45 * dust2);
-    vec3 milky = mix(vec3(0.58, 0.67, 0.96), vec3(1.0, 0.80, 0.60), clamp(core * 1.15, 0.0, 1.0));
-    col += milky * glow;
+  // 真实银道面（IAU J2000）：北银极与银心方向投影到当前摄像机
+  vec2 px = vec2(gl_FragCoord.x / uDpr, uCssH - gl_FragCoord.y / uDpr);
+  float xr = (px.x - uCx) / uFocal;
+  float yr = -(px.y - uCy) / uFocal;
+  vec3 dir = normalize(uRowX * xr + uRowY * yr + uRowF);
+  float sinB = dot(dir, vec3(-0.86767, -0.19808, 0.45600));
+  float b = asin(clamp(sinB, -1.0, 1.0));
+  float c = dot(dir, vec3(-0.05487, -0.87344, -0.48381));
+  float core = pow(max(c, 0.0), 4.0);
+
+  // 银河：收窄亮带、压低亮度，冷蓝白为主，银心才带一点暖
+  float band = exp(-pow(b / 0.082, 2.0));
+  float bandWide = exp(-pow(b / 0.21, 2.0));
+  float dustWave = b + 0.020 * sin(dir.x * 19.0 + dir.z * 11.0)
+    + 0.012 * sin(dir.y * 37.0);
+  float dust = exp(-pow(dustWave / 0.024, 2.0)) * band;
+  float dust2 = exp(-pow((dustWave * 1.55 + 0.028) / 0.014, 2.0)) * band;
+  float clump = 0.72 + 0.28 * sin(dir.x * 27.0 + dir.y * 19.0 + dir.z * 13.0);
+  float glow = (band * (0.070 + 0.135 * core) + bandWide * 0.016) * clump
+    * (1.0 - 0.76 * dust - 0.42 * dust2);
+  vec3 milky = mix(vec3(0.40, 0.54, 0.96), vec3(1.0, 0.84, 0.66), clamp(core * 1.25, 0.0, 1.0));
+  col += milky * max(glow, 0.0);
+
+  // 太阳：固定在球体右上方空域，在地球圆盘之外形成日盘 + 日冕 + 横向眩光
+  if (uSunOn > 0.5) {
+    vec2 scr = vec2(gl_FragCoord.x / uDpr, uCssH - gl_FragCoord.y / uDpr);
+    vec2 dv = scr - uSunPos;
+    float r = max(uSunRadius, 1.0);
+    float dist = length(dv) / r;
+    float disc = 1.0 - smoothstep(0.90, 1.03, dist);
+    float halo = exp(-max(dist - 0.92, 0.0) * 1.25) * 0.42;
+    float corona = exp(-dist * 0.62) * 0.24;
+    float streakH = exp(-abs(dv.y) / (r * 0.030)) * exp(-abs(dv.x) / (r * 3.4)) * 0.30;
+    float streakV = exp(-abs(dv.x) / (r * 0.030)) * exp(-abs(dv.y) / (r * 1.5)) * 0.14;
+    col += vec3(1.0, 0.90, 0.72) * halo;
+    col += vec3(1.0, 0.66, 0.36) * corona * 0.55;
+    col += vec3(1.0, 0.82, 0.60) * (streakH + streakV);
+    vec3 sunCol = mix(vec3(1.0, 0.80, 0.46), vec3(1.0, 0.985, 0.92), smoothstep(0.85, 0.15, dist));
+    col = mix(col, sunCol, disc);
   }
-  gl_FragColor = vec4(col, 1.0);
+
+  col += (hash21(gl_FragCoord.xy) - 0.5) / 255.0;
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
 const GLSL_POINT_VERT = `
@@ -844,8 +862,7 @@ void main() {
     float aa = 1.0 - smoothstep(0.22, 0.5, r);
     a = aa * vAlpha;
   } else {
-    // 暗尘带：深色微粒，以普通混合压在星点上刻出暗纹
-    if (uLight > 0.5) discard;
+    // 暗尘带：深色微粒，以普通混合压在星点上刻出暗纹（深空常驻，不再随主题禁用）
     float aa = 1.0 - smoothstep(0.24, 0.5, r);
     a = aa * vAlpha;
   }
@@ -1168,6 +1185,9 @@ export function createStarfield(canvas, { getCamera } = {}) {
         uCssH: gl.getUniformLocation(bgProg, 'uCssH'),
         uFocal: gl.getUniformLocation(bgProg, 'uFocal'),
         uDpr: gl.getUniformLocation(bgProg, 'uDpr'),
+        uSunPos: gl.getUniformLocation(bgProg, 'uSunPos'),
+        uSunRadius: gl.getUniformLocation(bgProg, 'uSunRadius'),
+        uSunOn: gl.getUniformLocation(bgProg, 'uSunOn'),
       };
     }
     if (pointProg) {
@@ -1221,25 +1241,17 @@ export function createStarfield(canvas, { getCamera } = {}) {
     const g = fallbackCtx;
     const w = canvas.width;
     const h = canvas.height;
-    const light = document.documentElement.getAttribute('data-surface') === 'light';
     const grad = g.createRadialGradient(w * 0.5, h * 0.42, 0, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.62);
-    if (light) {
-      grad.addColorStop(0, '#eef0f6');
-      grad.addColorStop(0.42, '#e7e9f0');
-      grad.addColorStop(0.78, '#e0e3eb');
-      grad.addColorStop(1, '#d8dbe4');
-    } else {
-      grad.addColorStop(0, '#0e1428');
-      grad.addColorStop(0.42, '#090e1e');
-      grad.addColorStop(0.78, '#060a15');
-      grad.addColorStop(1, '#05070f');
-    }
+    grad.addColorStop(0, '#0e1428');
+    grad.addColorStop(0.42, '#090e1e');
+    grad.addColorStop(0.78, '#060a15');
+    grad.addColorStop(1, '#05070f');
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
   }
 
   function resize() {
-    state.dpr = state.quality === 'power' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    state.dpr = state.quality === 'power' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     const rect = canvas.getBoundingClientRect();
     state.rectLeft = rect.left;
     state.rectTop = rect.top;
@@ -1349,7 +1361,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
     gl.uniform1i(moonLoc.uTex, 0);
     gl.uniform1f(moonLoc.uAngle, theta);
     gl.uniform1f(moonLoc.uElong, Math.min(3.14159, Math.max(0, moon.elongation * DEG)));
-    gl.uniform1f(moonLoc.uOpacity, light ? 0.62 : 1.0);
+    gl.uniform1f(moonLoc.uOpacity, 1.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -1406,6 +1418,16 @@ export function createStarfield(canvas, { getCamera } = {}) {
       gl.uniform1f(bgLoc.uCssH, hCss);
       gl.uniform1f(bgLoc.uFocal, focalCss);
       gl.uniform1f(bgLoc.uDpr, state.dpr);
+      // 太阳：固定在球体右上方，随球面大小等比缩放；平面地图阶段自动移出画面外
+      const globeR = 256 * Math.pow(2, cam.zoom) / Math.PI;
+      const sunX = cam.cx + globeR * 1.00;
+      const sunY = cam.cy - globeR * 0.76;
+      const sunR = Math.max(6, globeR * 0.125);
+      const sunOn = cam.zoom < 5.2 && sunX + sunR * 3 > 0 && sunX - sunR * 3 < wCss
+        && sunY + sunR * 3 > 0 && sunY - sunR * 3 < hCss;
+      gl.uniform2f(bgLoc.uSunPos, sunX, sunY);
+      gl.uniform1f(bgLoc.uSunRadius, sunR);
+      gl.uniform1f(bgLoc.uSunOn, sunOn ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     } else {
       gl.clearColor(0.02, 0.03, 0.07, 1);
@@ -1433,7 +1455,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
       gl.drawArrays(gl.POINTS, 0, addCount);
 
       // ---- 暗尘带：普通混合压暗星点
-      if (!light && dustCount > 0) {
+      if (dustCount > 0) {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.bindBuffer(gl.ARRAY_BUFFER, dustVbo);
         bindPointAttribs(ptLoc);

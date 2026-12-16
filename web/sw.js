@@ -10,7 +10,7 @@
  * 更新版本号：与 index.html 的 ?v= 静态资源版本保持一致。
  */
 
-const VERSION = '202612170122';
+const VERSION = '202612170215';
 const SHELL_CACHE = `afterglow-shell-${VERSION}`;
 const RUNTIME_CACHE = `afterglow-runtime-${VERSION}`;
 const TILE_CACHE = `afterglow-tiles-${VERSION}`;
@@ -27,6 +27,7 @@ const SHELL_ASSETS = [
   './css/motion.css',
   './css/upgrade.css',
   './css/redesign.css',
+  './css/v6.css',
   './js/main.js',
   './js/core/astro.js',
   './js/core/optics.js',
@@ -50,6 +51,7 @@ const SHELL_ASSETS = [
   './js/ui/renderer.js',
   './js/ui/viewmodel.js',
   './js/workers/compute.worker.js',
+  './assets/earth-day.jpg',
   './assets/logo.svg',
   './assets/icon-180.png',
   './assets/icon-192.png',

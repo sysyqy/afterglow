@@ -12,7 +12,7 @@
  * 内存与 localStorage 各存一份，刷新页面也能直接命中。
  */
 
-import { raymarch } from '../core/raymarch.js?v=202612170122';
+import { raymarch } from '../core/raymarch.js?v=202612170215';
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
@@ -58,7 +58,7 @@ const AOD_FIRST_PAINT_MS = 1200;
 /** AOD 最长等待时间。 */
 const AOD_MAX_WAIT_MS = 5000;
 const LS_KEY = 'afterglow.site-cache.v2';
-const LS_MAX_ENTRIES = 5;
+const LS_MAX_ENTRIES = 16;
 
 const cache = new Map();
 /** 每个地点的请求序列号与当前内部控制器：新请求作废旧请求。 */
@@ -410,25 +410,23 @@ export function clearCache() {
 /** 从内存 / localStorage 找该地点最近的已完整缓存（含上一小时的旧值，供 SWR 秒出）。 */
 function findSiteCache(latitude, longitude, now) {
   const prefix = `${siteCacheKey(latitude, longitude)}|`;
-  const curHour = Math.floor(now.getTime() / 3600e3);
   let best = null;
   for (const [k, v] of cache) {
     if (!k.startsWith(prefix)) continue;
     if (v.bundle?.aodPending) continue;
     if (!best || v.at > best.at) best = { key: k, at: v.at, bundle: v.bundle };
   }
-  // localStorage：只查当前小时与上一小时（刷新页面后仍能秒出旧缓存）
-  for (const h of [curHour, curHour - 1]) {
-    const k = `${siteCacheKey(latitude, longitude)}|${h}`;
-    const local = readLocal(k);
-    if (!local || local.aodPending) continue;
-    let at = 0;
-    try {
-      const all = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
-      at = all[k]?.at || 0;
-    } catch { /* 忽略 */ }
-    if (!best || at > best.at) best = { key: k, at, bundle: local };
-  }
+  // localStorage：扫描该地点 24h 内的全部小时条目（刷新页面后仍能秒出旧缓存，不再只查当前与上一小时）
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    for (const k of Object.keys(all)) {
+      if (!k.startsWith(prefix)) continue;
+      const entry = all[k];
+      if (!entry || !entry.bundle || entry.bundle.aodPending) continue;
+      const at = Number(entry.at) || 0;
+      if (!best || at > best.at) best = { key: k, at, bundle: entry.bundle };
+    }
+  } catch { /* 忽略 */ }
   return best;
 }
 
