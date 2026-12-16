@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="afterglow">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#141B2E"/>
+      <stop offset="1" stop-color="#241A24"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#E8724C"/>
+      <stop offset="1" stop-color="#FFB36B"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="78%" r="60%">
+      <stop offset="0" stop-color="#FFB36B" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#FFB36B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="256" cy="344" r="238" fill="url(#halo)" opacity=".5"/>
+  <path d="M96 344 A160 160 0 0 1 416 344 Z" fill="url(#sun)"/>
+  <path d="M96 344 A160 160 0 0 1 416 344" fill="none" stroke="#FFE6C7" stroke-opacity=".38" stroke-width="10" stroke-linecap="round"/>
+  <path d="M72 344 H440" fill="none" stroke="#FFF4E4" stroke-width="14" stroke-linecap="round"/>
+  <path d="M126 344 H386" fill="none" stroke="#FFB36B" stroke-opacity=".28" stroke-width="4" stroke-linecap="round"/>
+</svg>

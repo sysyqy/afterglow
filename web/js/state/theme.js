@@ -90,6 +90,71 @@ export function skyFromSun(elevationDeg, azimuthDeg) {
 }
 
 /**
+ * 连续天色锚点：太阳高度角 h（-18° ~ +30°）→ 整套天色令牌。
+ *
+ * 与旧 8 档硬切不同，滑时间轴 / 切城市时所有令牌按 h 线性插值，
+ * 界面像苹果天气一样丝滑渐变。
+ */
+export const TINT_ANCHORS = {
+  light: [
+    { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0xEE, 0xF0, 0xF6], bgEnd: [0xE6, 0xE8, 0xF0], glow: [142, 155, 196, 0.14] },
+    { h: -12, accent: [0x9A, 0x9C, 0xCB], bgStart: [0xEF, 0xEF, 0xF8], bgEnd: [0xE7, 0xE6, 0xF2], glow: [154, 156, 203, 0.16] },
+    { h: -6, accent: [0xA9, 0x96, 0xD0], bgStart: [0xF1, 0xEE, 0xF8], bgEnd: [0xE9, 0xE5, 0xF3], glow: [169, 150, 208, 0.18] },
+    { h: -3, accent: [0xD9, 0x77, 0x8E], bgStart: [0xF8, 0xEF, 0xF2], bgEnd: [0xF2, 0xE4, 0xE9], glow: [217, 119, 142, 0.20] },
+    { h: 0, accent: [0xD9, 0x77, 0x57], bgStart: [0xFB, 0xF0, 0xEA], bgEnd: [0xF6, 0xE4, 0xDC], glow: [217, 119, 87, 0.26] },
+    { h: 4, accent: [0xE0, 0x8A, 0x3C], bgStart: [0xFC, 0xF3, 0xE8], bgEnd: [0xF8, 0xE7, 0xD6], glow: [224, 138, 60, 0.24] },
+    { h: 10, accent: [0xD9, 0x77, 0x57], bgStart: [0xFA, 0xF9, 0xF5], bgEnd: [0xF3, 0xF1, 0xEA], glow: [217, 119, 87, 0.14] },
+    { h: 30, accent: [0xC9, 0x8A, 0x5E], bgStart: [0xFB, 0xFB, 0xF8], bgEnd: [0xF4, 0xF4, 0xEF], glow: [201, 138, 94, 0.10] },
+  ],
+  dark: [
+    { h: -18, accent: [0x8E, 0x9B, 0xC4], bgStart: [0x15, 0x16, 0x1C], bgEnd: [0x12, 0x13, 0x18], glow: [142, 155, 196, 0.14] },
+    { h: -12, accent: [0x9A, 0x9C, 0xCB], bgStart: [0x17, 0x17, 0x1F], bgEnd: [0x14, 0x14, 0x1B], glow: [154, 156, 203, 0.16] },
+    { h: -6, accent: [0xA9, 0x96, 0xD0], bgStart: [0x19, 0x18, 0x22], bgEnd: [0x15, 0x15, 0x1D], glow: [169, 150, 208, 0.18] },
+    { h: -3, accent: [0xA6, 0x94, 0xD8], bgStart: [0x1A, 0x19, 0x26], bgEnd: [0x16, 0x15, 0x1F], glow: [166, 148, 216, 0.20] },
+    { h: 0, accent: [0xE0, 0x8A, 0x6C], bgStart: [0x22, 0x1C, 0x19], bgEnd: [0x1C, 0x17, 0x15], glow: [224, 138, 108, 0.26] },
+    { h: 4, accent: [0xE5, 0x9A, 0x52], bgStart: [0x23, 0x1E, 0x18], bgEnd: [0x1D, 0x18, 0x13], glow: [229, 154, 82, 0.24] },
+    { h: 10, accent: [0xD9, 0x77, 0x57], bgStart: [0x17, 0x16, 0x14], bgEnd: [0x14, 0x13, 0x12], glow: [217, 119, 87, 0.12] },
+    { h: 30, accent: [0xC9, 0x8A, 0x5E], bgStart: [0x18, 0x18, 0x16], bgEnd: [0x15, 0x15, 0x13], glow: [201, 138, 94, 0.10] },
+  ],
+};
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function mixAnchor(a, b, t) {
+  return {
+    accent: a.accent.map((v, i) => Math.round(lerp(v, b.accent[i], t))),
+    bgStart: a.bgStart.map((v, i) => Math.round(lerp(v, b.bgStart[i], t))),
+    bgEnd: a.bgEnd.map((v, i) => Math.round(lerp(v, b.bgEnd[i], t))),
+    glow: a.glow.map((v, i) => (i < 3 ? Math.round(lerp(v, b.glow[i], t)) : lerp(v, b.glow[i], t))),
+  };
+}
+
+/**
+ * 太阳高度角 → 连续天色令牌（accent / bgStart / bgEnd / glow）。
+ *
+ * @param {number} h 太阳高度角（度）
+ * @param {'light'|'dark'} [surface]
+ */
+export function tintAt(h, surface = 'light') {
+  const list = TINT_ANCHORS[surface] || TINT_ANCHORS.light;
+  const hv = Number.isFinite(h) ? h : 10;
+  if (hv <= list[0].h) return { ...list[0], accent: list[0].accent.slice(), bgStart: list[0].bgStart.slice(), bgEnd: list[0].bgEnd.slice(), glow: list[0].glow.slice() };
+  const last = list[list.length - 1];
+  if (hv >= last.h) return { ...last, accent: last.accent.slice(), bgStart: last.bgStart.slice(), bgEnd: last.bgEnd.slice(), glow: last.glow.slice() };
+  for (let i = 0; i < list.length - 1; i++) {
+    const p = list[i];
+    const q = list[i + 1];
+    if (hv >= p.h && hv <= q.h) {
+      const t = (hv - p.h) / (q.h - p.h);
+      return mixAnchor(p, q, t);
+    }
+  }
+  return { ...list[0] };
+}
+
+/**
  * 太阳高度角 → accent 的 RGB（连续插值）。
  *
  * @param {number} h 太阳高度角（度）
@@ -170,11 +235,17 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     }
   };
 
-  /** 把插值结果写进 CSS 变量。 */
+  /** 把连续插值结果写进 CSS 变量（四个天色令牌 + 语义别名）。 */
   const applyTint = () => {
-    const c = accentRgbAt(elevationDeg);
-    const [r, g, b] = c;
-    root.style.setProperty('--accent', rgbStr(c));
+    const tint = tintAt(elevationDeg, surface);
+    const [r, g, b] = tint.accent;
+    const [rr, gg, bb, ga] = tint.glow;
+    const hex = (c) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    root.style.setProperty('--tint-accent', hex(tint.accent));
+    root.style.setProperty('--tint-bg-start', hex(tint.bgStart));
+    root.style.setProperty('--tint-bg-end', hex(tint.bgEnd));
+    root.style.setProperty('--tint-glow', `rgba(${rr}, ${gg}, ${bb}, ${ga.toFixed(3)})`);
+    root.style.setProperty('--accent', `rgb(${r}, ${g}, ${b})`);
     root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.16)`);
     root.style.setProperty('--glow', `rgba(${r}, ${g}, ${b}, 0.14)`);
   };
@@ -232,11 +303,23 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
       apply();
     },
 
-    /** 太阳位置变化时调用。 */
-    setSun(elev, az) {
+    /**
+     * 太阳位置变化时调用。
+     *
+     * @param {number} elev 太阳高度角（度）
+     * @param {number} az 太阳方位角（度）
+     * @param {boolean} [immediate] 时间轴拖动时每帧直写，不走 CSS 补间
+     */
+    setSun(elev, az, immediate = false) {
       if (Number.isFinite(elev)) elevationDeg = elev;
       if (Number.isFinite(az)) azimuthDeg = az;
+      if (immediate) root.style.setProperty('--tint-dur', '0s');
       apply();
+    },
+
+    /** 恢复天色过渡时长（拖动结束后调用）。 */
+    endScrub() {
+      root.style.removeProperty('--tint-dur');
     },
 
     /** 只更新高度角（兼容旧调用）。 */

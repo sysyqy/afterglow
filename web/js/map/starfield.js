@@ -50,7 +50,7 @@ import {
   sunApparent,
   solarPosition,
   refractionSaemundsson,
-} from '../core/astro.js?v=202612161517';
+} from '../core/astro.js?v=202612161724';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
@@ -499,7 +499,28 @@ const MILKY_COLORS = [
 ];
 
 /** 银河带微粒 alpha 分档。 */
-const MILKY_ALPHAS = [0.08, 0.16, 0.26, 0.38];
+const MILKY_ALPHAS = [0.14, 0.26, 0.42, 0.6];
+
+/**
+ * 银河暗尘带：沿银道面中轴两侧的细长暗粒（真实银河的尘埃带），
+ * 用正片叠底（source-over 深色）压在星点上，刻出暗纹而不是糊成一团。
+ */
+function buildDustDots() {
+  const rnd = mulberry32(0x2D057A11);
+  const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.72;
+  const dots = [];
+  for (let i = 0; i < 5200; i++) {
+    const l = rnd() * 360;
+    const dl = Math.abs(((l + 180) % 360) - 180);
+    const core = Math.exp(-(dl * dl) / (2 * 50 * 50));
+    if (rnd() > 0.3 + 0.7 * core) continue;
+    // 暗尘贴着银道面，宽度比恒星带略窄
+    const b = gauss() * (1.1 + 1.4 * core);
+    if (Math.abs(b) > 9) continue;
+    dots.push({ l, b, a: 0.35 + 0.55 * rnd() });
+  }
+  return dots;
+}
 
 // ---------------------------------------------------------------------------
 // 银河带微粒（预渲染用，不是运行时精灵）
@@ -640,62 +661,112 @@ function makeMoonSprite() {
 }
 
 // ---------------------------------------------------------------------------
-// 画布
+
+// ---------------------------------------------------------------------------
+// 3D 球面透视星空（绑定地球相机经纬度 / 俯仰 / 方位 / FOV）
 // ---------------------------------------------------------------------------
 
-/** 拖动期间用贴图近似变换的容差（度）：超过就等停手后重建。 */
-const SKY_TOL_DEG = 0.25;
-/** 停手多久后重建精确贴图（毫秒），等效 moveend。 */
-const SETTLE_MS = 140;
+/** 默认垂直视场角（度）：与 MapLibre 球面相机缺省值一致。 */
+const DEFAULT_FOV_DEG = 36.87;
 
-/** 天球地平坐标 → 屏幕（方位等距：屏幕中心天顶，东在左、西在右、北在上）。 */
-function projectAltAz(altDeg, azDeg, chart) {
-  const r = ((90 - altDeg) / 90) * chart.R;
-  const az = azDeg * DEG;
-  return { x: chart.cx - r * Math.sin(az), y: chart.cy - r * Math.cos(az), r };
+/** 深空底色：深靛→近黑（不是死黑）；浅色主题换成很淡的冷灰白。 */
+function buildBackground(light, w, h, dpr) {
+  const pw = Math.max(1, Math.round(w * dpr));
+  const ph = Math.max(1, Math.round(h * dpr));
+  const b = document.createElement('canvas');
+  b.width = pw;
+  b.height = ph;
+  const g = b.getContext('2d');
+  const base = g.createRadialGradient(pw * 0.5, ph * 0.42, 0, pw * 0.5, ph * 0.5,
+    Math.hypot(pw, ph) * 0.62);
+  if (light) {
+    base.addColorStop(0, '#eef0f6');
+    base.addColorStop(0.42, '#e7e9f0');
+    base.addColorStop(0.78, '#e0e3eb');
+    base.addColorStop(1, '#d8dbe4');
+  } else {
+    base.addColorStop(0, '#0e1428');
+    base.addColorStop(0.42, '#090e1e');
+    base.addColorStop(0.78, '#060a15');
+    base.addColorStop(1, '#05070f');
+  }
+  g.fillStyle = base;
+  g.fillRect(0, 0, pw, ph);
+  return b;
+}
+
+/** 载入期把天球坐标转成单位向量，帧循环只做矩阵乘法。 */
+function toVec(raDeg, decDeg) {
+  const ra = raDeg * DEG;
+  const dec = decDeg * DEG;
+  const cd = Math.cos(dec);
+  return { x: cd * Math.cos(ra), y: cd * Math.sin(ra), z: Math.sin(dec) };
 }
 
 /**
  * 创建星空画布。
  *
+ * 真 3D 球面透视：相机在观测点上空垂直俯视（forward = -up），
+ * 星空方向向量按当地恒星时旋转到 ENU，再用相机 FOV 做透视除法。
+ * 拖动 / 缩放每帧延续同一投影，松手不重建、不跳闪，也没有方位等距的鱼眼扭曲。
+ *
  * @param {HTMLCanvasElement} canvas
  * @param {Object} opts
- * @param {Function} opts.getCamera 返回 `{lon, lat, zoom}`（经度、纬度、缩放）
- * @returns {{setVisible:Function, isVisible:Function, update:Function,
- *   redraw:Function, setTime:Function, getMoon:Function, destroy:Function}}
+ * @param {Function} opts.getCamera 返回 `{lon, lat, zoom, fov, pitch, bearing}`
  */
 export function createStarfield(canvas, { getCamera } = {}) {
   const ctx = canvas.getContext('2d');
 
-  // 星表一次性建好：投影只在重建贴图时执行，拖动帧不碰它。
-  const stars = buildStarCatalog(5200).map((s) => {
+  // ---- 星表（一次性建好向量）
+  const faintBuckets = new Map();
+  const brightStars = [];
+  for (const s of buildStarCatalog(7000)) {
     const b = clamp((6.6 - s.mag) / 6.0, 0, 1);
-    const raRad = s.ra * DEG;
-    const rec = {
-      sinRa: Math.sin(raRad),
-      cosRa: Math.cos(raRad),
-      sinD: Math.sin(s.dec * DEG),
-      cosD: Math.cos(s.dec * DEG),
-      ci: tintIndex(s.tint),
-      bright: b >= 0.4,
-      alpha: 0,
-      coreR: 0,
-      crossLen: 0,
-      bucket: 0,
-    };
-    if (rec.bright) {
+    const v = toVec(s.ra, s.dec);
+    const ci = tintIndex(s.tint);
+    if (b >= 0.4) {
       const t = (b - 0.4) / 0.6;
-      rec.alpha = 0.78 + 0.22 * t;
-      rec.coreR = 1.0 + 1.4 * Math.pow(t, 1.5); // 1~2.4 CSS px 硬边星核
-      rec.crossLen = t > 0.45 ? 2.5 + 4.5 * (t - 0.45) / 0.55 : 0;
+      brightStars.push({
+        ...v, ci,
+        alpha: 0.78 + 0.22 * t,
+        coreR: 1.0 + 1.4 * Math.pow(t, 1.5),
+        crossLen: t > 0.45 ? 2.5 + 4.5 * (t - 0.45) / 0.55 : 0,
+      });
     } else {
       const q = clamp(b / 0.4, 0, 1);
-      rec.alpha = 0.22 + 0.72 * q;
-      rec.bucket = Math.min(4, Math.floor(q * 5));
+      const alpha = 0.22 + 0.72 * q;
+      const bucket = Math.min(4, Math.floor(q * 5));
+      const key = ci * 5 + bucket;
+      let list = faintBuckets.get(key);
+      if (!list) { list = []; faintBuckets.set(key, list); }
+      list.push(v);
     }
-    return rec;
+  }
+  const faintBucketsArr = [...faintBuckets.entries()].map(([key, list]) => ({ key, list }));
+
+  // ---- 银河微粒（沿真实银道面）
+  const milkyDots = buildMilkyDots().map((d) => {
+    const ra = Math.atan2(d.sinRa, d.cosRa) * RAD;
+    const dec = Math.asin(clamp(d.sinD, -1, 1)) * RAD;
+    const v = toVec(ra, dec);
+    const bucket = Math.min(3, Math.max(0, Math.floor(d.a * 8)));
+    return { ...v, key: d.ci * 4 + bucket };
   });
-  const milkyDots = buildMilkyDots();
+  const milkyBuckets = new Map();
+  for (const m of milkyDots) {
+    let l = milkyBuckets.get(m.key);
+    if (!l) { l = []; milkyBuckets.set(m.key, l); }
+    l.push(m);
+  }
+  const milkyArr = [...milkyBuckets.entries()].map(([key, list]) => ({ key, list }));
+
+  // ---- 银河暗尘带（银道坐标 → 赤道向量）
+  const dustDots = buildDustDots().map((d) => {
+    const [ra, dec] = galacticToEquatorial(d.l, d.b);
+    const v = toVec(ra, dec);
+    return { ...v, a: d.a };
+  });
+
   const moonSprite = makeMoonSprite();
 
   const state = {
@@ -713,39 +784,6 @@ export function createStarfield(canvas, { getCamera } = {}) {
 
   let bgDark = null;
   let bgLight = null;
-  let skyCanvas = null;
-  /** 当前天空贴图对应的观测参数 `{lst, lat, w, h, dpr}`。 */
-  let built = null;
-  let settleTimer = 0;
-  /** 预渲染合批路径，重建贴图时复用，避免反复分配。 */
-  const starPaths = new Array(STAR_COLORS.length * 5).fill(null);
-  const milkyPaths = new Array(MILKY_COLORS.length * 4).fill(null);
-
-  /** 深空底：深靛→近黑（不是死黑）；浅色主题换成很淡的冷灰白。 */
-  function buildBackground(light) {
-    const pw = Math.max(1, Math.round(state.w * state.dpr));
-    const ph = Math.max(1, Math.round(state.h * state.dpr));
-    const b = document.createElement('canvas');
-    b.width = pw;
-    b.height = ph;
-    const g = b.getContext('2d');
-    const base = g.createRadialGradient(pw * 0.5, ph * 0.42, 0, pw * 0.5, ph * 0.5,
-      Math.hypot(pw, ph) * 0.62);
-    if (light) {
-      base.addColorStop(0, '#eef0f6');
-      base.addColorStop(0.42, '#e7e9f0');
-      base.addColorStop(0.78, '#e0e3eb');
-      base.addColorStop(1, '#d8dbe4');
-    } else {
-      base.addColorStop(0, '#121a33');
-      base.addColorStop(0.42, '#0b1124');
-      base.addColorStop(0.78, '#070b18');
-      base.addColorStop(1, '#060812');
-    }
-    g.fillStyle = base;
-    g.fillRect(0, 0, pw, ph);
-    return b;
-  }
 
   function resize() {
     state.dpr = state.quality === 'power' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
@@ -754,10 +792,8 @@ export function createStarfield(canvas, { getCamera } = {}) {
     if (state.w <= 0 || state.h <= 0) return;
     canvas.width = Math.max(1, Math.round(state.w * state.dpr));
     canvas.height = Math.max(1, Math.round(state.h * state.dpr));
-    bgDark = buildBackground(false);
-    bgLight = buildBackground(true);
-    skyCanvas = null;
-    built = null;
+    bgDark = buildBackground(false, state.w, state.h, state.dpr);
+    bgLight = buildBackground(true, state.w, state.h, state.dpr);
     state.lastSig = '';
     state.forceRedraw = true;
     schedule();
@@ -774,10 +810,19 @@ export function createStarfield(canvas, { getCamera } = {}) {
     } catch {
       cam = null;
     }
-    const lat = clamp(Number(cam && cam.lat) || 0, -89.5, 89.5);
-    const lon = Number(cam && cam.lon) || 0;
-    const zoom = Number(cam && cam.zoom) || 1.6;
-    return { lat, lon, zoom };
+    let lat = Number(cam && cam.lat);
+    let lon = Number(cam && cam.lon);
+    let zoom = Number(cam && cam.zoom);
+    if (!Number.isFinite(lat)) lat = 0;
+    if (!Number.isFinite(lon)) lon = 0;
+    if (!Number.isFinite(zoom)) zoom = 1.6;
+    lat = clamp(lat, -89.5, 89.5);
+    lon = ((lon + 540) % 360) - 180;
+    const fov = Number.isFinite(cam?.fov) ? clamp(cam.fov, 10, 100) : DEFAULT_FOV_DEG;
+    const pitch = Number.isFinite(cam?.pitch) ? cam.pitch : 0;
+    const bearing = Number.isFinite(cam?.bearing) ? cam.bearing : 0;
+    const roll = Number.isFinite(cam?.roll) ? cam.roll : 0;
+    return { lat, lon, zoom, fov, pitch, bearing, roll };
   }
 
   /** 当地恒星时（度）= 格林尼治视恒星时 + 经度。 */
@@ -792,215 +837,67 @@ export function createStarfield(canvas, { getCamera } = {}) {
     return norm360(gast + lon);
   }
 
+  /** 地平坐标（高度角、方位角，度）→ 当地 ENU 单位向量。 */
+  function altAzToEnu(altDeg, azDeg) {
+    const alt = altDeg * DEG;
+    const az = azDeg * DEG;
+    const ca = Math.cos(alt);
+    return { e: ca * Math.sin(az), n: ca * Math.cos(az), u: Math.sin(alt) };
+  }
+
   /**
-   * 预渲染天空贴图：一次性把 5200 颗星 + 银道面细点投影成屏幕像素。
-   * 只在相机停稳 / 时间跳变 / 尺寸变化时调用；拖动帧不调用。
+   * 画月球（只在相机视锥内可见时画，不强行钳制到屏幕边）。
    */
-  function renderSky(lstDeg, latDeg) {
-    if (state.w <= 0 || state.h <= 0) return;
-    const w = state.w;
-    const h = state.h;
-    const dpr = state.dpr;
-    const pw = Math.max(1, Math.round(w * dpr));
-    const ph = Math.max(1, Math.round(h * dpr));
-    const c = document.createElement('canvas');
-    c.width = pw;
-    c.height = ph;
-    const g = c.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const cx = w / 2;
-    const cy = h / 2;
-    const R = 0.52 * Math.max(w, h);
-    const halfPi = Math.PI / 2;
-    const latR = latDeg * DEG;
-    const sinLat = Math.sin(latR);
-    const cosLat = Math.cos(latR);
-    const lstR = lstDeg * DEG;
-    const sinLst = Math.sin(lstR);
-    const cosLst = Math.cos(lstR);
-    // 贴图坐标按设备像素对齐，1px 点不被抗锯齿抹成灰雾。
-    const snap = (v) => Math.round(v * dpr) / dpr;
-
-    // ---- 银河带：沿真实银道面的密集 1px 细点（加色，无大团光斑）
-    const mp = milkyPaths;
-    for (let i = 0; i < mp.length; i++) mp[i] = null;
-    for (let i = 0; i < milkyDots.length; i++) {
-      const d = milkyDots[i];
-      const cosH = cosLst * d.cosRa + sinLst * d.sinRa;
-      const sinH = sinLst * d.cosRa - cosLst * d.sinRa;
-      const sinAlt = sinLat * d.sinD + cosLat * d.cosD * cosH;
-      if (sinAlt <= 0) continue;
-      const alt = Math.asin(sinAlt > 1 ? 1 : sinAlt);
-      const az = Math.atan2(-d.cosD * sinH, d.sinD * cosLat - d.cosD * sinLat * cosH);
-      const r = ((halfPi - alt) / halfPi) * R;
-      const x = cx - r * Math.sin(az);
-      const y = cy - r * Math.cos(az);
-      if (x < -1 || x > w + 1 || y < -1 || y > h + 1) continue;
-      const altDeg = alt * RAD;
-      const fade = altDeg < 4 ? altDeg / 4 : 1;
-      if (fade <= 0.02) continue;
-      const ab = Math.min(3, Math.max(0, Math.floor(d.a * 12 * (0.5 + 0.5 * fade))));
-      const key = d.ci * 4 + ab;
-      let p = mp[key];
-      if (!p) { p = new Path2D(); mp[key] = p; }
-      const sx = snap(x);
-      const sy = snap(y);
-      p.rect(sx - 0.5, sy - 0.5, 1, 1);
-    }
-    g.globalCompositeOperation = 'lighter';
-    for (let key = 0; key < mp.length; key++) {
-      const p = mp[key];
-      if (!p) continue;
-      const ci = (key / 4) | 0;
-      const ab = key % 4;
-      const col = MILKY_COLORS[ci];
-      g.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${MILKY_ALPHAS[ab]})`;
-      g.fill(p);
-    }
-
-    // ---- 恒星：1px 硬边点；同色同亮度档合批成 Path2D
-    const sp = starPaths;
-    for (let i = 0; i < sp.length; i++) sp[i] = null;
-    const brightList = [];
-    for (let i = 0; i < stars.length; i++) {
-      const s = stars[i];
-      const cosH = cosLst * s.cosRa + sinLst * s.sinRa;
-      const sinH = sinLst * s.cosRa - cosLst * s.sinRa;
-      const sinAlt = sinLat * s.sinD + cosLat * s.cosD * cosH;
-      if (sinAlt <= 0.0008) continue;
-      const alt = Math.asin(sinAlt > 1 ? 1 : sinAlt);
-      const az = Math.atan2(-s.cosD * sinH, s.sinD * cosLat - s.cosD * sinLat * cosH);
-      const r = ((halfPi - alt) / halfPi) * R;
-      const x = cx - r * Math.sin(az);
-      const y = cy - r * Math.cos(az);
-      if (x < -2 || x > w + 2 || y < -2 || y > h + 2) continue;
-      const altDeg = alt * RAD;
-      const fade = altDeg < 5 ? altDeg / 5 : 1;
-      if (fade <= 0.02) continue;
-      const sx = snap(x);
-      const sy = snap(y);
-
-      if (s.bright) {
-        brightList.push(sx, sy, s.coreR, s.alpha * fade, s.ci, s.crossLen);
-      } else {
-        const key = s.ci * 5 + s.bucket;
-        let p = sp[key];
-        if (!p) { p = new Path2D(); sp[key] = p; }
-        p.rect(sx - 0.5, sy - 0.5, 1, 1);
-      }
-    }
-    g.globalCompositeOperation = 'source-over';
-    for (let key = 0; key < sp.length; key++) {
-      const p = sp[key];
-      if (!p) continue;
-      const ci = (key / 5) | 0;
-      const ab = key % 5;
-      const col = STAR_COLORS[ci];
-      g.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${STAR_ALPHAS[ab]})`;
-      g.fill(p);
-    }
-
-    // 亮星：硬边小核 + 细十字（不加模糊光晕）
-    g.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < brightList.length; i += 6) {
-      const x = brightList[i];
-      const y = brightList[i + 1];
-      const cr = brightList[i + 2];
-      const a = brightList[i + 3];
-      const col = STAR_COLORS[brightList[i + 4] | 0];
-      const cl = brightList[i + 5];
-      g.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${a.toFixed(3)})`;
-      g.beginPath();
-      g.arc(x, y, cr, 0, TAU);
-      g.fill();
-      if (cl > 0) {
-        const ca = Math.min(0.5, a * 0.5);
-        g.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${ca.toFixed(3)})`;
-        g.fillRect(x - cl, y - 0.5, cl * 2, 1);
-        g.fillRect(x - 0.5, y - cl, 1, cl * 2);
-      }
-    }
-    g.globalCompositeOperation = 'source-over';
-
-    skyCanvas = c;
-    built = { lst: lstDeg, lat: latDeg, w, h, dpr };
-  }
-
-  /** 相机停稳后重建精确贴图（等效 moveend）。 */
-  function scheduleSettle() {
-    if (settleTimer) clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => {
-      settleTimer = 0;
-      if (state.disposed || !state.visible) return;
-      const cam = cameraState();
-      renderSky(lstOf(currentDate(), cam.lon), cam.lat);
-      state.lastSig = '';
-      state.forceRedraw = true;
-      schedule();
-    }, SETTLE_MS);
-  }
-
-  /** 月球：每帧只算一次位置 + 画 1 张程序化月面，不碰星表。 */
-  function drawMoon(chart, date, lat, lon, zoom, light) {
-    const moon = moonPosition(date, lat, lon);
-    if (moon.elevation <= -1) return;
-
-    const fade = clamp((moon.elevation + 1) / 4, 0, 1);
-    const p = projectAltAz(moon.elevation, moon.azimuth, chart);
+  function drawMoon(enuCam, cam, date, light) {
+    const moon = moonPosition(date, cam.lat, cam.lon);
+    const m = altAzToEnu(moon.elevation, moon.azimuth);
+    const p0 = enuCam.project(m);
+    if (!p0) return;
+    const px = p0.x;
+    const py = p0.y;
     const sizeK = clamp(Math.min(state.w, state.h) / 900, 0.6, 1.4);
-    const rPx = clamp(26 * Math.pow(1.6 / Math.max(zoom, 0.5), 0.45) * sizeK, 10, 40);
-    // 月亮贴近视口边缘时（方位等距投影的地平线落在屏幕四边之外），
-    // 不能按“圆心在屏幕外”直接丢弃，也不能被贴图/画布硬裁：
-    // 用光晕半径做软钳制，把圆心限制在可见范围内，保证月亮完整可见。
+    const rPx = clamp(22 * Math.pow(1.6 / Math.max(cam.zoom, 0.5), 0.45) * sizeK, 10, 36);
+    if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(rPx)) return;
     const halo = rPx * 5.2;
-    const padX = Math.min(state.w * 0.5, rPx * 1.15);
-    const padY = Math.min(state.h * 0.5, rPx * 1.15);
-    const drawX = clamp(p.x, padX, state.w - padX);
-    const drawY = clamp(p.y, padY, state.h - padY);
-    // 完全在视口外且离边缘超过光晕半径时不画
-    if (p.x < -halo || p.x > state.w + halo || p.y < -halo || p.y > state.h + halo) return;
-    p.x = drawX;
-    p.y = drawY;
+    if (px < -halo || px > state.w + halo || py < -halo || py > state.h + halo) return;
 
+    const fade = 1;
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
 
     // 光晕
-    const gA = (0.14 + 0.24 * moon.illumination) * fade;
+    const gA = (0.12 + 0.22 * moon.illumination) * fade;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const gr = rPx * 5.2;
-    const gg = ctx.createRadialGradient(p.x, p.y, rPx * 0.55, p.x, p.y, gr);
-    gg.addColorStop(0, `rgba(225,235,255,${(gA * (light ? 0.6 : 1)).toFixed(3)})`);
-    gg.addColorStop(0.35, `rgba(205,220,255,${(gA * (light ? 0.25 : 0.42)).toFixed(3)})`);
+    const gr = rPx * 4.2;
+    const gg = ctx.createRadialGradient(px, py, rPx * 0.55, px, py, gr);
+    gg.addColorStop(0, `rgba(225,235,255,${(gA * (light ? 0.55 : 1)).toFixed(3)})`);
+    gg.addColorStop(0.4, `rgba(205,220,255,${(gA * (light ? 0.2 : 0.35)).toFixed(3)})`);
     gg.addColorStop(1, 'rgba(180,200,255,0)');
     ctx.fillStyle = gg;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, gr, 0, TAU);
+    ctx.arc(px, py, gr, 0, TAU);
     ctx.fill();
     ctx.restore();
 
-    // 亮面朝向太阳在屏幕上的方向
-    const sun = solarPosition(date, lat, lon);
-    let theta = 0;
+    // 亮面朝向太阳
+    const sun = solarPosition(date, cam.lat, cam.lon);
+    let theta = moon.waxing ? -Math.PI / 2 : Math.PI / 2;
     if (sun) {
-      const sp = projectAltAz(sun.elevation, sun.azimuth, chart);
-      const dx = sp.x - p.x;
-      const dy = sp.y - p.y;
+      const s = altAzToEnu(sun.elevation, sun.azimuth);
+      const ps = enuCam.project(s);
+      const spx = ps ? ps.x : px + 40;
+      const spy = ps ? ps.y : py - 40;
+      const dx = spx - px;
+      const dy = spy - py;
       if (Math.hypot(dx, dy) > 1) theta = Math.atan2(dy, dx);
-    } else {
-      // 太阳在地平线下也算得出方向；拿不到太阳位置时退化为“亮面朝东/西”
-      theta = moon.waxing ? -Math.PI / 2 : Math.PI / 2;
     }
 
     ctx.save();
-    ctx.translate(p.x, p.y);
+    ctx.translate(px, py);
     ctx.rotate(theta);
-
-    // 暗面（地照）：极淡的整体圆盘
     ctx.globalAlpha = (light ? 0.09 : 0.14) * fade;
     ctx.drawImage(moonSprite, -rPx, -rPx, rPx * 2, rPx * 2);
-
     if (moon.illumination > 0.004) {
       ctx.save();
       buildLitPath(ctx, rPx, moon.elongation * DEG);
@@ -1019,11 +916,9 @@ export function createStarfield(canvas, { getCamera } = {}) {
     const a = Math.max(0.001, Math.abs(R * Math.cos(e)));
     c.beginPath();
     if (e < Math.PI / 2) {
-      // 蛾眉：椭圆右弧 (0,-R)→(a,0)→(0,R)，再沿圆盘右弧回来
       c.ellipse(0, 0, a, R, 0, -Math.PI / 2, Math.PI / 2, false);
       c.arc(0, 0, R, Math.PI / 2, -Math.PI / 2, true);
     } else {
-      // 凸月：椭圆左弧 (0,R)→(-a,0)→(0,-R)，再沿圆盘右弧回来
       c.ellipse(0, 0, a, R, 0, Math.PI / 2, Math.PI * 1.5, false);
       c.arc(0, 0, R, -Math.PI / 2, Math.PI / 2, false);
     }
@@ -1040,9 +935,9 @@ export function createStarfield(canvas, { getCamera } = {}) {
     const cam = cameraState();
     const date = currentDate();
     const light = document.documentElement.getAttribute('data-surface') === 'light';
-    // 相机/时间/主题几乎没变就跳过整帧（move 事件每像素触发）。
-    const sig = `${cam.lat.toFixed(3)},${cam.lon.toFixed(3)},${cam.zoom.toFixed(2)},`
-      + `${date.getTime() >> 12},${light ? 1 : 0}`;
+    const sig = `${cam.lat.toFixed(4)},${cam.lon.toFixed(4)},${cam.zoom.toFixed(3)},`
+      + `${cam.fov.toFixed(2)},${cam.pitch.toFixed(2)},${cam.bearing.toFixed(2)},`
+      + `${date.getTime() >> 11},${light ? 1 : 0},${state.quality}`;
     if (sig === state.lastSig && !state.forceRedraw) return;
     state.lastSig = sig;
     state.forceRedraw = false;
@@ -1052,40 +947,153 @@ export function createStarfield(canvas, { getCamera } = {}) {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.drawImage(light ? bgLight : bgDark, 0, 0);
+    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
 
-    const lstDeg = lstOf(date, cam.lon);
+    const dpr = state.dpr;
     const cx = w / 2;
     const cy = h / 2;
-    const R = 0.52 * Math.max(w, h);
-    const chart = { cx, cy, R };
+    const halfV = (cam.fov * DEG) / 2;
+    const aspect = w / Math.max(1, h);
+    const tanHalfV = Math.tan(halfV);
+    const tanHalfH = tanHalfV * aspect;
+    const hw = w / 2;
+    const hh = h / 2;
 
-    if (!skyCanvas || !built || built.w !== w || built.h !== h || built.dpr !== state.dpr) {
-      // 首次 / 尺寸变化：同步重建一次精确贴图，然后当帧就贴上去（不能等下一次 update）。
-      renderSky(lstDeg, cam.lat);
+    const lst = lstOf(date, cam.lon) * DEG;
+    const sinLst = Math.sin(lst);
+    const cosLst = Math.cos(lst);
+    const latR = cam.lat * DEG;
+    const sinLat = Math.sin(latR);
+    const cosLat = Math.cos(latR);
+    const bearingR = cam.bearing * DEG;
+    const cosB = Math.cos(bearingR);
+    const sinB = Math.sin(bearingR);
+
+    // 本地 ENU → 屏幕坐标（透视投影）。沿相机前向深度 d = -u。
+    const pitchR = cam.pitch * DEG;
+    const rollR = cam.roll * DEG;
+    const sinP = Math.sin(pitchR);
+    const cosP = Math.cos(pitchR);
+    // 相机基：俯视基准 fwd=(0,0,-1)，向右=(1,0,0)（随 bearing 旋转），上=(0,1,0)。
+    // pitch>0 时相机前倾（视线向北落下），与 MapLibre 地图俯仰同向。
+    const project = (v, out) => {
+      // 本地 ENU 分量
+      const e = -sinLst * v.x + cosLst * v.y;
+      const n = -sinLat * (cosLst * v.x + sinLst * v.y) + cosLat * v.z;
+      const u = cosLat * (cosLst * v.x + sinLst * v.y) + sinLat * v.z;
+      // bearing：绕天顶旋转（正北推到屏幕正上方）
+      const rE = e * cosB + n * sinB;
+      const rN = -e * sinB + n * cosB;
+      // pitch：绕东西轴倾斜
+      const f = -rN * sinP - u * cosP;      // 视线方向分量
+      const up = rN * cosP - u * sinP;      // 屏幕上方向
+      if (!(f > 1e-4) || !Number.isFinite(f)) return false;
+      if (!Number.isFinite(rE) || !Number.isFinite(up)) return false;
+      // roll：绕视线旋转
+      let xr = rE * Math.cos(rollR) + up * Math.sin(rollR);
+      let yr = -rE * Math.sin(rollR) + up * Math.cos(rollR);
+      out.x = cx + ((xr / f) / tanHalfH) * hw;
+      out.y = cy - ((yr / f) / tanHalfV) * hh;
+      out.depth = f;
+      return true;
+    };
+    const p = { x: 0, y: 0, depth: 0 };
+    const snap = (v) => Math.round(v * dpr) / dpr;
+
+    // ---- 银河细点（加色合批，按颜色/亮度分桶）
+    const milkyPaths = new Map();
+    for (const { key, list } of milkyArr) {
+      const path = new Path2D();
+      let any = false;
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i];
+        if (!project(v, p)) continue;
+        if (p.x < -1 || p.x > w + 1 || p.y < -1 || p.y > h + 1) continue;
+        const sx = snap(p.x);
+        const sy = snap(p.y);
+        path.rect(sx - 0.5, sy - 0.5, 1, 1);
+        any = true;
+      }
+      if (any) milkyPaths.set(key, path);
     }
-    if (skyCanvas && built) {
-      const dLat = cam.lat - built.lat;
-      const dLon = ((lstDeg - built.lst + 540) % 360) - 180;
-      const px = state.dpr;
-      // 拖动/缩放期：旧贴图绕天极微旋（天极按纬度插值平移），只做一次 drawImage。
-      const sgnNow = cam.lat >= 0 ? 1 : -1;
-      const sgnBuilt = built.lat >= 0 ? 1 : -1;
-      const poleNow = cy - sgnNow * ((90 - Math.abs(cam.lat)) / 90) * R;
-      const poleBuilt = cy - sgnBuilt * ((90 - Math.abs(built.lat)) / 90) * R;
-      ctx.save();
-      ctx.translate(cx * px, poleNow * px);
-      ctx.rotate(-sgnNow * dLon * DEG);
-      ctx.translate(-cx * px, -poleBuilt * px);
-      ctx.globalAlpha = light ? 0.5 : 1;
-      ctx.drawImage(skyCanvas, 0, 0);
-      ctx.restore();
-
-      const needsExact = Math.abs(dLat) > SKY_TOL_DEG || Math.abs(dLon) > SKY_TOL_DEG;
-      if (needsExact) scheduleSettle();
-      else if (settleTimer) { clearTimeout(settleTimer); settleTimer = 0; }
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [key, path] of milkyPaths) {
+      const ci = (key / 4) | 0;
+      const ab = key % 4;
+      const col = MILKY_COLORS[ci];
+      const alpha = MILKY_ALPHAS[ab] * (light ? 0.4 : 1);
+      ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${alpha.toFixed(3)})`;
+      ctx.fill(path);
     }
 
-    drawMoon(chart, date, cam.lat, cam.lon, cam.zoom, light);
+    // ---- 暗星（1px 硬边点，按色/亮度合批）
+    ctx.globalCompositeOperation = 'source-over';
+    for (const { key, list } of faintBucketsArr) {
+      const path = new Path2D();
+      let any = false;
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i];
+        if (!project(v, p)) continue;
+        if (p.x < -2 || p.x > w + 2 || p.y < -2 || p.y > h + 2) continue;
+        const sx = snap(p.x);
+        const sy = snap(p.y);
+        path.rect(sx - 0.5, sy - 0.5, 1, 1);
+        any = true;
+      }
+      if (!any) continue;
+      const ci = (key / 5) | 0;
+      const ab = key % 5;
+      const col = STAR_COLORS[ci];
+      const alpha = STAR_ALPHAS[ab] * (light ? 0.5 : 1);
+      ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${alpha.toFixed(3)})`;
+      ctx.fill(path);
+    }
+
+    // ---- 亮星：硬边核 + 细十字
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < brightStars.length; i++) {
+      const s = brightStars[i];
+      if (!project(s, p)) continue;
+      if (p.x < -8 || p.x > w + 8 || p.y < -8 || p.y > h + 8) continue;
+      const col = STAR_COLORS[s.ci];
+      const a = s.alpha * (light ? 0.55 : 1);
+      ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, s.coreR, 0, TAU);
+      ctx.fill();
+      if (s.crossLen > 0) {
+        const cl = s.crossLen;
+        const ca = Math.min(0.42, a * 0.45);
+        ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${ca.toFixed(3)})`;
+        ctx.fillRect(p.x - cl, p.y - 0.5, cl * 2, 1);
+        ctx.fillRect(p.x - 0.5, p.y - cl, 1, cl * 2);
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+
+    // ---- 银河暗尘带：在星点上叠细暗粒，形成克制的暗纹（只在深色主题）
+    if (!light && dustDots.length) {
+      const dustPath = new Path2D();
+      let anyDust = false;
+      for (let i = 0; i < dustDots.length; i++) {
+        const d = dustDots[i];
+        if (!project(d, p)) continue;
+        if (p.x < -1 || p.x > w + 1 || p.y < -1 || p.y > h + 1) continue;
+        dustPath.rect(snap(p.x) - 0.5, snap(p.y) - 0.5, 1, 1);
+        anyDust = true;
+      }
+      if (anyDust) {
+        ctx.fillStyle = 'rgba(5, 7, 14, 0.55)';
+        ctx.fill(dustPath);
+      }
+    }
+
+    drawMoon({
+      project: (v) => {
+        if (!project(v, p)) return null;
+        return { x: p.x, y: p.y };
+      },
+    }, cam, date, light);
   }
 
   function schedule() {
@@ -1097,9 +1105,9 @@ export function createStarfield(canvas, { getCamera } = {}) {
   window.addEventListener('resize', onResize);
   resize();
 
-  // 星与月的位置随地球自转缓慢变化：可见时每分钟补一帧（天体移动很慢，不用更密）
+  // 星与月的位置随地球自转缓慢变化：可见时每分钟补一帧
   const clockTimer = setInterval(() => {
-    if (state.visible) schedule();
+    if (state.visible) { state.lastSig = ''; schedule(); }
   }, 60000);
 
   return {
@@ -1121,7 +1129,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
 
     isVisible: () => state.visible,
 
-    /** 相机 / 时间 / 主题变化后请求重绘（合帧到下一帧，拖动期只做轻量变换）。 */
+    /** 相机 / 时间 / 主题变化后请求重绘（合帧到下一帧）。 */
     update() {
       if (state.visible) schedule();
     },
@@ -1135,6 +1143,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
     /** 强制重绘（主题切换、时间跳变等）。 */
     redraw() {
       state.forceRedraw = true;
+      state.lastSig = '';
       schedule();
     },
 
@@ -1142,6 +1151,7 @@ export function createStarfield(canvas, { getCamera } = {}) {
     setTime(date) {
       state.timeOverride = date ? new Date(date) : null;
       state.forceRedraw = true;
+      state.lastSig = '';
       schedule();
     },
 
@@ -1155,8 +1165,6 @@ export function createStarfield(canvas, { getCamera } = {}) {
       state.disposed = true;
       window.removeEventListener('resize', onResize);
       clearInterval(clockTimer);
-      if (settleTimer) clearTimeout(settleTimer);
-      settleTimer = 0;
       if (state.raf) cancelAnimationFrame(state.raf);
       state.raf = 0;
     },

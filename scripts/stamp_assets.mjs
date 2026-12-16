@@ -51,8 +51,8 @@ if (!STAMP_RE.test(stamp)) {
   process.exit(2);
 }
 
-/** index.html：本地 link/script 的 ?v= */
-const HTML_RE = /(\b(?:href|src))="([^"#:?]+\.(?:css|js|webmanifest))(?:\?v=[^"]*)?"/g;
+/** index.html：本地 link/script 的 ?v=（含图标 svg/png） */
+const HTML_RE = /(\b(?:href|src))="([^"#:?]+\.(?:css|js|webmanifest|svg|png))(?:\?v=[^"]*)?"/g;
 
 /** JS：相对导入说明符（带或不带 ?v=） */
 const SPEC_RE = /(['"])(\.{1,2}\/[^'"\s]+?\.js)(\?v=[^'"]*)?\1/g;

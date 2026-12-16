@@ -5,17 +5,17 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS, MODES } from '../state/theme.js?v=202612161517';
+import { MODE_LABELS, MODES } from '../state/theme.js?v=202612161724';
 import {
   BASE_STYLES, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
-} from '../state/settings.js?v=202612161517';
-import { MODEL_LABELS } from '../services/weather.js?v=202612161517';
-import { solarPosition } from '../core/astro.js?v=202612161517';
-import { createProfileCanvas } from './profile-canvas.js?v=202612161517';
+} from '../state/settings.js?v=202612161724';
+import { MODEL_LABELS } from '../services/weather.js?v=202612161724';
+import { solarPosition } from '../core/astro.js?v=202612161724';
+import { createProfileCanvas } from './profile-canvas.js?v=202612161724';
 import {
   DEFAULT_AUTHOR, TEMPLATES, buildExportJson, buildPlainText, downloadBlob, renderPoster, renderPosterBlob,
-} from './poster-export.js?v=202612161517';
-import { SLOTS } from './viewmodel.js?v=202612161517';
+} from './poster-export.js?v=202612161724';
+import { SLOTS } from './viewmodel.js?v=202612161724';
 
 const $ = (id) => document.getElementById(id);
 
@@ -73,7 +73,7 @@ const CONFIDENCE_TEXT = {
  */
 export function createRenderer({
   onSlotPick, onThemeSwitch, onLocate, onSatelliteToggle, onSearchPick, onRetry,
-  onTimeScrub, onFavoriteToggle, onFavoritePick, onFavoriteRemove,
+  onTimeScrub, onScrubEnd, onFavoriteToggle, onFavoritePick, onFavoriteRemove,
   onApplySettings, onClearCache, onSetHome, onUseHome, getHome, getSettings,
   favorites, onCopyLink,
 }) {
@@ -473,6 +473,7 @@ export function createRenderer({
     const stopPlay = () => {
       if (playTimer) { clearInterval(playTimer); playTimer = null; }
       if (playBtn) { playBtn.setAttribute('aria-pressed', 'false'); playBtn.textContent = '▶ 播放'; }
+      if (typeof onScrubEnd === 'function') onScrubEnd();
     };
     const startPlay = () => {
       if (!frames.length) return;
@@ -510,6 +511,7 @@ export function createRenderer({
       if (!dragging) return;
       dragging = false;
       scrub.classList.remove('is-dragging');
+      if (typeof onScrubEnd === 'function') onScrubEnd();
     };
     scrub.addEventListener('pointerup', endDrag);
     scrub.addEventListener('pointercancel', endDrag);

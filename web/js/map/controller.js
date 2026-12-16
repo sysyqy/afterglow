@@ -12,8 +12,8 @@
  */
 
 import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.mjs';
-import { compass16, compassZh } from '../core/compass.js?v=202612161517';
-import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612161517';
+import { compass16, compassZh } from '../core/compass.js?v=202612161724';
+import { renderNightTile, NIGHT_TILE_SIZE } from '../services/compute-client.js?v=202612161724';
 
 export { compass16, compassZh };
 
@@ -403,16 +403,18 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     } catch (err) {
       console.warn('[map] 球面投影不可用：', err.message || err);
     }
-    // 大气层：MapLibre 6.22 用 setSky 设大气光晕（sky/horizon/fog 颜色与融合系数），
-    // 低倍率下给底图盖一层薄大气雾，缓解 Esri 影像拼接处的突兀色差。
+    // 大气层：MapLibre 的 globe atmosphere shader 负责地球边缘的瑞利散射。
+    // 旧版 sky-color 写死近黑不透明，把整个天球背景遮成一圈黑，地球像被黑胶带包住；
+    // 改成透明 sky-color + 极窄的蔚蓝 horizon 带 + 克制的 atmosphere-blend：
+    // 地球边缘只有一层细薄的蔚蓝/晨昏散射光晕，星空（#starfield）从外围透出来。
     const skySpec = {
-      'sky-color': '#040914',
-      'horizon-color': '#8FB6DD',
-      'fog-color': '#7FA6CE',
-      'sky-horizon-blend': 0.7,
-      'horizon-fog-blend': 0.7,
-      'fog-ground-blend': 0.35,
-      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.55, 8, 0],
+      'sky-color': 'rgba(4, 9, 20, 0)',
+      'horizon-color': 'rgba(96, 156, 226, 0.72)',
+      'fog-color': 'rgba(70, 120, 190, 0.22)',
+      'sky-horizon-blend': 0.14,
+      'horizon-fog-blend': 0.22,
+      'fog-ground-blend': 0.12,
+      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.55, 4, 0.34, 7, 0.12, 9, 0],
     };
     let applied = false;
     try {
@@ -625,6 +627,20 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     centerLon: () => map.getCenter().lng,
     centerLat: () => map.getCenter().lat,
     zoom: () => map.getZoom(),
+    /** 相机垂直视场角（度）：星空透视投影与地图球面投影保持同一 FOV。 */
+    verticalFovDeg: () => {
+      try {
+        const f = map.getVerticalFieldOfView();
+        if (Number.isFinite(f) && f > 0) return f;
+      } catch { /* 忽略 */ }
+      return 36.87;
+    },
+    pitchDeg: () => {
+      try { return map.getPitch(); } catch { return 0; }
+    },
+    bearingDeg: () => {
+      try { return map.getBearing(); } catch { return 0; }
+    },
 
     /** 尺寸变化后刷新（折叠面板或抽屉拖拽后调用）。 */
     invalidate() {

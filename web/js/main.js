@@ -11,19 +11,19 @@
  * 直接点击地图或搜索任意机位，绝不卡死在"正在定位"。
  */
 
-import { solarPosition } from './core/astro.js?v=202612161517';
-import { createMapController } from './map/controller.js?v=202612161517';
-import { createStarfield } from './map/starfield.js?v=202612161517';
-import { computeSlotsAsync } from './services/compute-client.js?v=202612161517';
-import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612161517';
-import { createSatelliteLayer } from './services/satellite.js?v=202612161517';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612161517';
-import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612161517';
-import { createTheme } from './state/theme.js?v=202612161517';
-import { createSettings } from './state/settings.js?v=202612161517';
-import { createFavorites } from './state/favorites.js?v=202612161517';
-import { createRenderer } from './ui/renderer.js?v=202612161517';
-import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612161517';
+import { solarPosition } from './core/astro.js?v=202612161724';
+import { createMapController } from './map/controller.js?v=202612161724';
+import { createStarfield } from './map/starfield.js?v=202612161724';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612161724';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch } from './services/geocoding.js?v=202612161724';
+import { createSatelliteLayer } from './services/satellite.js?v=202612161724';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612161724';
+import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612161724';
+import { createTheme } from './state/theme.js?v=202612161724';
+import { createSettings } from './state/settings.js?v=202612161724';
+import { createFavorites } from './state/favorites.js?v=202612161724';
+import { createRenderer } from './ui/renderer.js?v=202612161724';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612161724';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -113,10 +113,11 @@ function main() {
         }
         if (frame && Number.isFinite(frame.sunElevationDeg)) {
           scrubElev = frame.sunElevationDeg;
-          theme.setSun(frame.sunElevationDeg, Number.isFinite(azimuthDeg) ? azimuthDeg : 180);
+          theme.setSun(frame.sunElevationDeg, Number.isFinite(azimuthDeg) ? azimuthDeg : 180, true);
         }
       }
     },
+    onScrubEnd: () => theme.endScrub?.(),
     onFavoriteToggle: (site) => {
       const added = favorites.toggle(site);
       ui.refreshFavorites();
@@ -162,6 +163,9 @@ function main() {
       lon: mapCtrl.centerLon(),
       lat: mapCtrl.centerLat(),
       zoom: mapCtrl.zoom(),
+      fov: mapCtrl.verticalFovDeg(),
+      pitch: mapCtrl.pitchDeg(),
+      bearing: mapCtrl.bearingDeg(),
     }),
   });
 

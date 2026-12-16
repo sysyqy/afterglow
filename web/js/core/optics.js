@@ -14,7 +14,7 @@
  * 零构建依赖：浏览器直接 `<script type="module">` 即可运行。
  */
 
-import { EARTH_RADIUS_KM } from './astro.js?v=202612161517';
+import { EARTH_RADIUS_KM } from './astro.js?v=202612161724';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
