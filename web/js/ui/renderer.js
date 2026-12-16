@@ -904,7 +904,7 @@ export function createRenderer({
   }
 
   const SLOT_SHORT = {
-    todaySunrise: '朝霞', todaySunset: '晚霞', tomorrowSunrise: '明早', tomorrowSunset: '明晚',
+    todaySunrise: '朝霞', todaySunset: '晚霞',
   };
 
   function renderFavorites() {
