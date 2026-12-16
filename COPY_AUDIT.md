@@ -40,4 +40,4 @@
 3. `src/afterglow/physics/consensus.py` 三处结论/诊断字符串与 JS 对齐：晴空文案改为“缺少成片的受光云层”，中等低置信改为“但预报数据存在分歧”，晴空诊断改为“本地中高云总和不足 8%，没有可受光的画布云，霞光以干净的粉紫天际线为主”；双端对拍由 3 项失败恢复 1021/1021 全过。
 4. 终审搜索发现并清理两处辅助文案残留：`web/js/ui/renderer.js` 收藏分数映射中未使用的 `tomorrowSunrise: 明早` / `tomorrowSunset: 明晚` 键已删除；`#map` 的 `aria-label` 由“朝晚霞预报”改为“交互地图，点击任意位置查看该机位的朝霞与晚霞观赏条件”。清理提交 `4714bf9` 后复跑 `core.mjs` 19/19。
 5. 行业术语边界复核：产品标题与所有对外说明均用“霞光观赏预报/朝霞/晚霞”，没有把观赏指数写成“火烧云概率”；`docs/algorithm.md` 保留的内部模型说明与 `src/afterglow` 离线参考实现不作为页面文案展示。
-6. GitHub 仓库 About 在推送后用 `gh repo edit` 核对/更新，最终线上页面标题与描述以部署后抓取结果为准（见交付回复）。
+6. GitHub 仓库 About 已用 `gh repo edit` 更新为“Afterglow 全球霞光观赏预报…”新描述；推送后线上抓取确认 title `越秀区 · 全球霞光观赏预报 | Afterglow`、meta description 为新文案、资源版本戳 `202612170430`，Actions 运行 `49910716503` 全部成功。

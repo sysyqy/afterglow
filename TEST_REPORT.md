@@ -122,12 +122,20 @@
 - 旧截图移动到 `docs/screenshots/legacy-v2/`，未删除历史文件；旧 E2E 移动到 `tests/e2e/legacy/` 并保留说明。
 - 构建产物与依赖目录未提交；`web/` 静态资源版本戳检查通过。
 
-## 七、线上部署核验
+## 七、线上部署核验（2026-12-17 05:35–05:40 UTC+8 实测）
 
-以下内容在推送到 `main` 并等待 GitHub Actions 完成后按实际结果补录；未实际完成前不预写成功结论。
-
-- 待核对：Actions `verify`、`e2e`、`build`、`deploy` 状态与运行编号。
-- 待核对：`https://sysyqy.github.io/afterglow/` HTTP 状态、页面 title/描述、资源版本戳 `?v=202612170430`、线上 Playwright 冷启动检查。
+- 推送：`5d60860..38cd834  main -> main`，包含 `5ba5879`、`50069fb`、`4714bf9`、`38cd834`。
+- GitHub Actions：运行 `49910716503`（https://github.com/sysyqy/afterglow/actions/runs/49910716503），结论 `success`，状态 `completed`。
+  - 验证 job：`success`（含入口对齐、单数据源评估、IANA 时区、`unit_meteor` + `unit_polar`、双端对拍、天文自检与版本戳检查）。
+  - 浏览器回归（Playwright）job：`success`，耗时 1m36s，真实在 CI 上运行 core / map / sun / meteor 四组回归。
+  - 构建 Pages 产物：`success`，10s；部署：`success`，10s。
+- GitHub Pages 线上抓取（`?v=check...` 绕过缓存）：HTTP 200，HTML 长度 19186；包含“全球霞光观赏预报”和 `?v=202612170430`，全部脚本/样式版本戳统一为 `202612170430`，不含 CARTO；页面 title 为 `越秀区 · 全球霞光观赏预报 | Afterglow`，meta description 为新定位文案。
+- 线上真实浏览器冷启动（Playwright Chromium，全新 context，`cache` 无旧缓存）：
+  - 桌面 1440×900：页面正文显示“数据 05:38 / 今天傍晚 · 晚霞 · 12月17日 周四 17:45 / 观赏指数 3 / 100 · 模型估算 / 数据一般”，不含“今晚的”；`#map canvas` 已挂载；字体与主题变量生效。浅色面板 `rgb(255, 255, 255)` / 文字 `rgb(18, 26, 40)`；切深色后面板 `rgb(16, 24, 39)` / 文字 `rgb(240, 244, 250)`；`errors=[]`、`failed=[]`。
+  - 移动端 390×844 @2x 触控：title 相同，`scrollWidth > innerWidth + 1` 为 `false`，`errors=[]`。
+  - 线上实拍截图保存于工作区 `audit_v2/online_after/{online-desktop-light,online-desktop-dark,online-mobile-light}.png`（验收证据，不进入仓库以免扩大提交体积）。
+- GitHub 仓库 About：已用 `gh repo edit` 更新 description 为“Afterglow 全球霞光观赏预报：查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地 IANA 时区给出观赏指数、最佳时间与天气依据。在线版：https://sysyqy.github.io/afterglow/”；homepage 保持线上地址。
+- 本报告与核验记录的补录为纯文档提交（不改 `web/` 代码与资源），部署的页面版本仍为上述 Actions 运行产出的 `38cd834`。
 
 ## 八、未验证与边界
 
