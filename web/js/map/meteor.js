@@ -130,6 +130,11 @@ export function createMeteors(canvas, opts = {}) {
   }
 
   function emit(now) {
+    // 硬性上限：同一时刻全页面最多只有 1 颗活动流星；若仍有残影则推迟到下一轮
+    if (state.active.length >= 1) {
+      state.nextAt = now + planMeteorGapMs(random);
+      return;
+    }
     resizeCanvas();
     const W = width();
     const H = height();

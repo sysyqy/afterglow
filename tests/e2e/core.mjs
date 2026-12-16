@@ -110,13 +110,15 @@ try {
     await step('主题连续切换：浅色→深色→浅色→跟随系统→深色', async () => {
       await page.click('#theme-seg [data-mode="dark"]');
       await page.waitForFunction(() => document.documentElement.dataset.surface === 'dark');
-      await page.waitForTimeout(500);
+      // 主题切换带 0.36–0.45s 的文字/底色交叉淡化，等待过渡收尾而不是写死 500ms
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#panel')).color === 'rgb(240, 244, 250)', null, { timeout: 3000 });
       const darkBg = await page.evaluate(() => getComputedStyle(document.querySelector('#panel')).backgroundColor);
       assert.notEqual(darkBg, 'rgb(255, 255, 255)');
       const darkText = await page.evaluate(() => getComputedStyle(document.querySelector('#panel')).color);
       assert.equal(darkText, 'rgb(240, 244, 250)');
       await page.click('#theme-seg [data-mode="light"]');
       await page.waitForFunction(() => document.documentElement.dataset.surface === 'light');
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#panel')).backgroundColor === 'rgb(255, 255, 255)', null, { timeout: 3000 });
       const lightBg = await page.evaluate(() => getComputedStyle(document.querySelector('#panel')).backgroundColor);
       assert.equal(lightBg, 'rgb(255, 255, 255)');
       await page.click('#theme-seg [data-mode="sky"]');

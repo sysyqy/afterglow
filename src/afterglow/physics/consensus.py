@@ -210,14 +210,14 @@ def _verdict(score: float | None, confidence: str, is_clear: bool,
     if score is None:
         return "数据不足，无法判断"
     if is_clear:
-        return "晴空微霞，没有火烧云"
+        return "晴空微霞，缺少成片的受光云层"
     if score >= 75:
         if confidence == "low":
             return "有机会烧起来，但三套模型分歧大，出门前看一眼卫星云图"
         return "值得蹲守，云和光都配合"
     if score >= 55:
         if confidence == "low":
-            return "有希望，模型意见不一，出发前先看云图"
+            return "有希望，但预报数据存在分歧，出发前先看云图"
         return "值得去看看"
     if score >= 35:
         if blocked:
@@ -292,7 +292,7 @@ def _diagnosis(outcomes: list[ModelOutcome], consensus_score: float | None,
     if is_clear:
         lines.append(
             "本地中高云总和不足 8%，没有可受光的画布云，"
-            "今天没有火烧云但有干净的粉紫天际线"
+            "霞光以干净的粉紫天际线为主"
         )
 
     # 6) 模型缺失

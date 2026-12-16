@@ -145,8 +145,10 @@ export async function processPolarTile(kind, z, x, y, signal, declinationDeg = p
   const url = UPSTREAM[kind](z, x, y);
   const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`polar tile ${res.status}`);
-  if (!tileTouchesPolarBand(z, y, 256)) return await res.arrayBuffer();
-  const bmp = await createImageBitmap(await res.blob());
+  const buf = await res.arrayBuffer();
+  if (!tileTouchesPolarBand(z, y, 256)) return buf;
+  const mime = res.headers.get('content-type') || 'image/jpeg';
+  const bmp = await createImageBitmap(new Blob([buf], { type: mime }));
   const w = bmp.width;
   const h = bmp.height;
   const cv = new OffscreenCanvas(w, h);
@@ -171,7 +173,7 @@ export async function processPolarTile(kind, z, x, y, signal, declinationDeg = p
       touched = true;
     }
   }
-  if (!touched) return await res.arrayBuffer();
+  if (!touched) return buf;
   g.putImageData(img, 0, 0);
   const blob = await cv.convertToBlob({ type: 'image/png' });
   return await blob.arrayBuffer();
