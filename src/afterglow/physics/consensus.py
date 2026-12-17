@@ -225,11 +225,11 @@ def _verdict(score: float | None, confidence: str, is_clear: bool,
         return "一般，顺路可以看，专程跑要斟酌"
     if score >= 20:
         if blocked:
-            return "红光被挡了大半，别专程跑，顺路看一眼就行"
-        return "希望不大，只有很窄的窗口"
+            return "红光被挡了大半，不建议专程跑，顺路看一眼就行"
+        return "机会不大，只有很窄的窗口"
     if confidence == "low":
-        return "按模型数据看希望很小，别白跑"
-    return "希望很小，不建议专程出门"
+        return "按模型数据看机会很小，不建议专程跑"
+    return "条件很差，不建议专程前往"
 
 def _diagnosis(outcomes: list[ModelOutcome], consensus_score: float | None,
                confidence: str, spread: float, is_clear: bool,

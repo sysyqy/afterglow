@@ -1,20 +1,35 @@
 {
   "name": "afterglow",
   "version": "1.0.0",
-  "description": "Afterglow 全球霞光观赏预报：Python/JS 同源对拍、时区与单源评估单测、MapLibre 地图/太阳/流星 Playwright 回归",
+  "description": "Afterglow V5：Python/JS 同源对拍、时区/天文/流星/极区单测、MapLibre 地球/太阳/月亮/流星/瓦片缓存/主题/加载/UI 共 10 项 Playwright 回归",
   "main": "index.js",
-  "directories": { "test": "tests" },
-  "scripts": {
-    "test": "node parity/entry_alignment.mjs && node unit_assessment.mjs && node unit_timezone.mjs && node unit_meteor.mjs && node unit_polar.mjs",
-    "test:e2e": "node e2e/core.mjs && node e2e/map.mjs && node e2e/sun.mjs && node e2e/meteor.mjs",
-    "test:e2e:long": "node e2e/meteor_long.mjs"
+  "directories": {
+    "test": "tests"
   },
-  "repository": { "type": "git", "url": "git+https://github.com/sysyqy/afterglow.git" },
-  "keywords": ["afterglow", "sunset", "sunrise", "meteorology", "maplibre-gl"],
+  "scripts": {
+    "test": "node parity/entry_alignment.mjs && node unit_assessment.mjs && node unit_timezone.mjs && node unit_astronomy_v5.mjs && node unit_meteor.mjs && node unit_polar.mjs",
+    "test:e2e": "node e2e/core.mjs && node e2e/map.mjs && node e2e/sun.mjs && node e2e/meteor.mjs && node e2e/tile-cache-persistence.mjs && node e2e/astronomy-layers.mjs && node e2e/moon-orientation.mjs && node e2e/theme-no-flash.mjs && node e2e/first-paint-loading.mjs && node e2e/ui-card-usability.mjs",
+    "test:e2e:long": "node e2e/meteor_long.mjs && node e2e/astronomy_stress.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sysyqy/afterglow.git"
+  },
+  "keywords": [
+    "afterglow",
+    "sunset",
+    "sunrise",
+    "meteorology",
+    "maplibre-gl"
+  ],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
-  "bugs": { "url": "https://github.com/sysyqy/afterglow/issues" },
+  "bugs": {
+    "url": "https://github.com/sysyqy/afterglow/issues"
+  },
   "homepage": "https://github.com/sysyqy/afterglow#readme",
-  "devDependencies": { "playwright": "^1.66.0" }
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
 }

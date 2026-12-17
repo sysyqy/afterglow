@@ -1,3 +1,22 @@
+# COPY_AUDIT.md — V5 更新（2026-12-17）
+
+> V5 文案改动与下方 V3 逐项对照合并阅读；产品口径保持“Afterglow · 全球霞光观赏预报”，不写死“今晚/明早/明晚”。
+
+| 位置 | V5 改动 | 依据 / 回归 |
+|---|---|---|
+| `web/js/core/scoring.js` 低分裁决 | “希望很小，不建议专程出门/别白跑/别专程跑/希望不大”改为“条件很差，不建议专程前往 / 按模型数据看机会很小，不建议专程跑 / 不建议专程跑 / 机会不大” | V5 自然表述；`src/afterglow/physics/consensus.py` 与 `docs/algorithm.md` 同步；Python/JS 对拍 1021/1021（修复前 2 项失败） |
+| `web/js/state/settings.js` `LAYER_DEFS` | 14 个开关各配一句说明，明确“太阳直射点不是天空太阳本体”“月球下点默认关闭、不是天空月亮本体”“地理赤道、天球赤道、黄道、银道面互不替代” | `ui-card-usability.mjs` 6/0、`sun.mjs` 7/0、`astronomy-layers.mjs` 9/0；`COPY_AUDIT` 原“日月标记”含混表述被拆分 |
+| 设置中心分组标题 | 七分组：外观与显示 / 默认常驻城市 / 地球地图图层 / 天空与天文 / 辅助参考线（默认关闭）/ 单位与时间 / 恢复与缓存 | `renderer.js`；`desktop-dark-settings.jpg`、`desktop-light-settings.jpg`、`mobile-dark-settings.jpg` |
+| 地图符号标签 | `celestial-sun` 明确“太阳直射点 N/Sx.x°”；`celestial-moon` 明确“月球下点”；不再把两者简称“太阳/月亮” | `controller.js`；`sun.mjs`、`moon-orientation.mjs` |
+| `web/manifest.webmanifest` / `web/index.html` | `theme_color`/`background_color`/首屏 `theme-color` 改 `#FAF9F5`；shortcuts 保持“今天朝霞/今天晚霞/明天晚霞”；说明 `main.js` 尚未消费 `?slot=` 快捷参数（需后续补或删除，见 `TEST_REPORT.md` 未解决问题） | 文件核对；`core.mjs` manifest 无报错 |
+| `README.md` | 全面更新为 V5：14 个独立开关、真实月亮/太阳、银河/参考线、真实底图 URL 与极区 overlay、本地兜底、瓦片缓存清除、天气缓存键/上限、10 个核心 E2E + 长测 + 真实网络 smoke、V5 文档索引；删除“流星浅色主题暂停”“月球标记”“每套只有一个源”等过时描述 | 人工通读；与 V5 代码/测试一致 |
+| `docs/algorithm.md` | 低分裁决文案与 JS/Python 同步 | 对拍 1021/1021 |
+| 研究报告 `DESIGN_RESEARCH.md` | 新增 V5 竞品与天文资料研究（Windy/meteoblue/Ventusky/Apple/MapLibre/NASA/IAU/Stellarium），记录无法访问站点（Apple weather.apple.com 403、USNO 不可达、Stellarium Web 超时、meteoblue/ventusky terms 403） | 文件 + `docs/research/` 15 张图 |
+
+---
+
+# V3 历史记录（保留，供对照）
+
 # 产品文案审校记录（2026-12-17 V3 整改）
 
 统一口径：主名称 `Afterglow`；中文定位 `全球霞光观赏预报`；副标题 `查看全球地点日出与日落时段的霞光观赏条件。`；英文 `Sunrise & Sunset Glow Forecast`。日出时段称`朝霞`，日落时段称`晚霞`，`霞光`为上位概念；`火烧云`只指鲜艳红橙色云霞表现，不作为所有霞光同义词，观赏指数不冒充火烧云发生概率。

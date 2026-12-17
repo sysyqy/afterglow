@@ -14,7 +14,7 @@
  * 零构建依赖：浏览器直接 `<script type="module">` 即可运行。
  */
 
-import { isValidTimeZone, zonedDayRangeUtc } from './siteTime.js?v=202612170430';
+import { isValidTimeZone, zonedDayRangeUtc } from './siteTime.js?v=202612171437';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;

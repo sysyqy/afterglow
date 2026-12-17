@@ -13,8 +13,8 @@
     "minimal-ui"
   ],
   "orientation": "any",
-  "background_color": "#EBF2F9",
-  "theme_color": "#EBF2F9",
+  "background_color": "#FAF9F5",
+  "theme_color": "#FAF9F5",
   "categories": [
     "photo",
     "weather",

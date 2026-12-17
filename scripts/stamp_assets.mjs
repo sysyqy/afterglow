@@ -92,6 +92,9 @@ const changed = [];
   for (const m of after.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const u = m[1];
     if (/^https?:/.test(u) || u.startsWith('data:') || u.startsWith('#')) continue;
+    const clean = u.split('?')[0].split('#')[0];
+    // 只校验静态资源，导航链接（如品牌首页 href="./"）不参与版本戳
+    if (!/\.(?:css|js|webmanifest|svg|png)$/.test(clean)) continue;
     if (!u.includes('?v=')) problems.push(`web/index.html 本地引用缺少版本戳：${u}`);
     else if (!u.endsWith(`?v=${stamp}`)) problems.push(`web/index.html 版本戳不一致：${u}（期望 ?v=${stamp}）`);
   }

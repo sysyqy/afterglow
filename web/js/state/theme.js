@@ -22,7 +22,8 @@
  */
 
 /** localStorage 键（旧版两档模式，仅作兼容读取）。 */
-const STORAGE_KEY = 'afterglow.theme-mode';
+// 主题唯一权威存储是 afterglow.settings.v1.skyMode（settings.js 负责迁移旧键）。
+// 本模块不再读写任何 localStorage，消除双源竞争。
 
 /** 两档模式（分段开关只展示浅色 / 深色）。 */
 export const MODES = ['light', 'dark'];
@@ -231,21 +232,13 @@ const rgbStr = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
  * @returns {Object}
  */
 export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 'sky' }) {
-  let mode = DEFAULT_MODE;
   let skyMode = SKY_MODES.includes(initialSkyMode) ? initialSkyMode : 'sky';
   let elevationDeg = NaN;
   let azimuthDeg = NaN;
   let sky = 'day';
   let pollTimer = null;
   let sunProvider = null;
-
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    // 旧值 'auto' 已废弃，按默认浅色处理
-    if (saved && MODES.includes(saved)) mode = saved;
-  } catch {
-    /* 隐私模式下 localStorage 可能不可用 */
-  }
+  let mode = DEFAULT_MODE;
 
   /** 媒体查询：自动模式严格跟随系统浅色/深色，不再按当地太阳高度自行切深。 */
   const darkMq = (() => {
@@ -256,24 +249,14 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     skyMode === 'dark' ? 'dark' : skyMode === 'light' ? 'light' : autoSurface()
   );
 
-  // surface 初值必须和当前模式同源，否则首屏会先闪一下另一种表面色。
-  let surface = skyMode === 'sky' ? autoSurface() : skyMode;
+  // surface 初值与持久化 skyMode 同源，首帧就是正确表面色，不再先白后黑。
+  let surface = skyMode === 'dark' ? 'dark' : skyMode === 'light' ? 'light' : autoSurface();
+  mode = surface;
   try {
     darkMq?.addEventListener?.('change', () => {
       if (skyMode === 'sky') apply();
     });
   } catch { /* 老内核无 addEventListener */ }
-
-  /** 切换落地后通知外部重绘地图（底图显隐切换后强制一帧重绘）。 */
-  const notifyRedraw = () => {
-    if (typeof onRedraw === 'function') {
-      try {
-        onRedraw();
-      } catch {
-        /* 重绘失败不影响主题切换 */
-      }
-    }
-  };
 
   /**
    * 把连续插值结果写进四个注册天色变量。
@@ -300,6 +283,8 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     sky = nextSky;
     root.setAttribute('data-surface', surface);
     root.setAttribute('data-sky', sky);
+    root.setAttribute('data-sky-mode', skyMode);
+    root.style.colorScheme = surface === 'dark' ? 'dark' : 'light';
     // 手机状态栏颜色跟着走。旧版只改第一条 meta，第二条带
     // media="(prefers-color-scheme: dark)" 在系统深色时仍会覆盖第一条（#13）。
     // 全部同步更新并去掉 media。
@@ -319,15 +304,10 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     getBand: () => bandOf(elevationDeg),
     getElevation: () => elevationDeg,
 
-    /** 设定天色模式（sky 跟随系统 / light / dark），手动档存 localStorage。 */
+    /** 设定天色模式（sky 跟随系统 / light / dark）。持久化由 settings.skyMode 唯一负责。 */
     setSkyMode(next) {
       if (!SKY_MODES.includes(next)) return;
       skyMode = next;
-      if (next !== 'sky') {
-        try { localStorage.setItem(STORAGE_KEY, next); } catch { /* 忽略 */ }
-      } else {
-        try { localStorage.removeItem(STORAGE_KEY); } catch { /* 忽略 */ }
-      }
       apply();
     },
 
@@ -335,12 +315,6 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
     setMode(next) {
       if (!MODES.includes(next)) return;
       skyMode = next;
-      mode = next;
-      try {
-        localStorage.setItem(STORAGE_KEY, mode);
-      } catch {
-        /* 忽略 */
-      }
       apply();
     },
 
@@ -418,38 +392,13 @@ export function createTheme({ root, onSurfaceChange, onRedraw, initialSkyMode = 
      * @param {'light'|'dark'} [target] 目标模式；不传则切到另一档
      */
     async switchWithTransition(_originEl, target) {
+      // 主题切换只改面板/控件的 surface token：
+      // 不截图、不启动 View Transition、不重建地图 style/source，也不碰全球瓦片缓存。
+      // 颜色过渡由 CSS 的 140ms color/background-color transition 完成。
       const next = SKY_MODES.includes(target) ? target : (surface === 'light' ? 'dark' : 'light');
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      const performSwitch = () => {
-        root.classList.add('theme-switching');
-        skyMode = next;
-        try {
-          if (next === 'sky') localStorage.removeItem(STORAGE_KEY);
-          else localStorage.setItem(STORAGE_KEY, next);
-        } catch {
-          /* 忽略 */
-        }
-        apply();
-      };
-
-      performSwitch();
-      if (reduce) {
-        root.classList.remove('theme-switching');
-        notifyRedraw();
-        return next;
-      }
-
-      // 两帧：第一帧 ::before 以 opacity 1 盖住旧底色，第二帧移除类名开始淡出
-      await new Promise((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            root.classList.remove('theme-switching');
-            resolve();
-          });
-        });
-      });
-      notifyRedraw();
+      root.classList.remove('theme-switching');
+      skyMode = next;
+      apply();
       return next;
     },
   };

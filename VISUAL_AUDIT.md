@@ -1,3 +1,15 @@
+# VISUAL_AUDIT.md — V5 更新（2026-12-17）
+
+> V5 逐张视觉审计独立成文：见 `VISUAL_AUDIT_V5.md`（21 张真实 JPEG + manifest 对照）；设计研究见 `DESIGN_RESEARCH.md`（15 张 `docs/research/*.jpg`）；缺陷复现与根因见 `SCREENSHOT_BUG_AUDIT_V5.md`。下方保留 V3 视觉审计记录。
+
+- V5 截图目录：`docs/screenshots/v5/`，共 21 张（desktop-dark-home/settings/reference-lines、desktop-light-home/settings、desktop-dark-geo-markers、desktop-dark-sun-noon、moon-waxing-crescent/first-quarter/full/last-quarter、earth-zoom-default/1.5x/2x/3x/11/max/rotated-zoomout、mobile-dark-home/settings、mobile-light-home），最小 71,329 B、最大 265,837 B，全部 ≤300 KB。
+- 采集方式：真实 Chromium + 真实 Esri/OpenFreeMap 瓦片（`capture_v5_screenshots.mjs` 只 mock 外围天气/地名）；修复夹具 `lib.mjs` 的 1×1 PNG 替换后移动端深/浅主题不再黑球；`capture_v5_screenshots.mjs` 在移动端段前重启浏览器，避免连续 WebGL 上下文耗尽。
+- 已知 manifest 瑕疵：`place`/`meta` 展示字段在洛杉矶/移动端场景仍残留“越秀区 / UTC+8”，`commit` 字段为采集时基线 `74dac06`；不影响真实渲染与时区/月相测试结论，详见 `VISUAL_AUDIT_V5.md` 第 2.4 节。
+
+---
+
+# V3 历史记录（保留，供对照）
+
 # 视觉审计记录（2026-12-17 V3）
 
 视觉审计时间：2026-12-17 02:20–05:35（UTC+8）

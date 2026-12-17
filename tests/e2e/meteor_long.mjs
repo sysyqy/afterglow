@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { startServer, launchBrowser, attachDiagnostics, installMockRoutes } from './lib.mjs';
 
@@ -17,15 +18,15 @@ const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: 'dark', locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
 await context.addInitScript(() => {
   try {
-    localStorage.setItem('afterglow.theme-mode', 'dark');
-    localStorage.setItem('afterglow.settings.v1', JSON.stringify({ baseStyle: 'satellite', quality: 'high', meteors: true, showLabels: true, showBoundaries: true, showCelestial: false }));
+    localStorage.removeItem('afterglow.theme-mode');
+    localStorage.setItem('afterglow.settings.v1', JSON.stringify({ skyMode: 'dark', baseStyle: 'satellite', quality: 'high', meteors: true, showLabels: true, showBoundaries: true, showProvinceBoundaries: true }));
   } catch { /* 忽略 */ }
 });
 const page = await context.newPage();
 const diag = attachDiagnostics(page, { ignoreUrl: /\/favicon\.ico$/ });
 const stats = await installMockRoutes(page);
 await page.goto(server.url + '?lat=23.1291&lon=113.2644&meteor_long=1', { waitUntil: 'domcontentloaded', timeout: 45000 });
-await page.waitForFunction(() => !!window.__afterglow?.meteor && !!window.__afterglow?.mapCtrl?.map?.loaded?.(), null, { timeout: 45000 });
+await page.waitForFunction(() => !!window.__afterglow?.meteor && window.__afterglow?.mapCtrl?.getDiagnostics?.().map?.ready === true && !!window.__afterglow?.getVm?.(), null, { timeout: 45000 });
 await page.waitForTimeout(800);
 const start = Date.now();
 let maxActive = 0;
@@ -39,6 +40,9 @@ while (Date.now() - start < durationMs) {
   if (d.active > maxActive) maxActive = d.active;
   if (d.totalSpawned !== lastTotal || d.peakActive !== lastPeak) {
     events.push({ t, total: d.totalSpawned, active: d.active, peak: d.peakActive, nextInSec: d.nextInSec, clusters: d.clusters, queued: d.queued });
+    if (d.totalSpawned > lastTotal) {
+      try { await page.screenshot({ path: path.join(__dirname, 'artifacts', 'meteor', `long-spawn-${d.totalSpawned}.png`) }); } catch { /* 忽略 */ }
+    }
     lastTotal = d.totalSpawned;
     lastPeak = d.peakActive;
   }
@@ -56,6 +60,18 @@ const result = {
   errors: diag.errors, failed: diag.failed, badResponses: diag.badResponses,
 };
 fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
-console.log(JSON.stringify(result, null, 2));
+const mins = durationMs / 60e3;
+const checks = {
+  errors: diag.errors.length === 0,
+  failed: diag.failed.length === 0,
+  badResponses: diag.badResponses.length === 0,
+  running: end.running === true,
+  maxActive: maxActive <= 1 && (end.peakActive ?? 0) <= 1,
+  spawnedWithinExpected: end.totalSpawned <= Math.ceil(mins / 4) + 3,
+  nextGapBound: end.nextInSec == null || (end.nextInSec >= 0 && end.nextInSec <= Math.ceil(52 * 60) + 2),
+};
+console.log(JSON.stringify({ ...result, checks }, null, 2));
 await browser.close();
 await server.close();
+const failedChecks = Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);
+assert.deepEqual(failedChecks, [], `长时流星检查失败: ${failedChecks.join(', ')}`);

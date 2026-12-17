@@ -36,7 +36,7 @@
 // ---------------------------------------------------------------- 常量
 
 /** 各层云的云底高度（km）。 */
-import { formatClock } from './siteTime.js?v=202612170430';
+import { formatClock } from './siteTime.js?v=202612171437';
 
 export const CLOUD_BASE_KM = { low: 1.5, mid: 4.5, high: 9.0 };
 

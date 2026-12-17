@@ -1,0 +1,1292 @@
+{
+  "generatedAt": "2026-12-17T06:21:08.457Z",
+  "commit": "74dac06",
+  "note": "真实 Chromium 渲染当前 web/ 代码；mock 仅替换外围天气/地名/瓦片响应以保证可重复，截图未合成、未后期绘制。",
+  "screenshots": [
+    {
+      "file": "docs/screenshots/v5/desktop-dark-home.jpg",
+      "bytes": 134737,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "桌面深色首屏 · 广州 · 默认图层",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州 23.1291,113.2644",
+      "timezone": "Asia/Shanghai",
+      "tiles": "real Esri/OpenFreeMap 网络瓦片",
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 885.3,
+        "y": 527.8,
+        "radius": 18.65,
+        "elevation": 26.58,
+        "azimuth": 101.71,
+        "phase": 0.2509,
+        "illumination": 0.5027,
+        "theta": 1.732
+      },
+      "sun": {
+        "visible": true,
+        "x": 294.8,
+        "y": 772.2,
+        "radius": 9.45,
+        "elevation": 35.37875541632019,
+        "azimuth": 213.73330480965294
+      },
+      "tileNet": {
+        "esriReq": 37,
+        "esriResp": 37,
+        "esriOk": 37,
+        "ofmResp": 9,
+        "ofmOk": 9
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/desktop-dark-settings.jpg",
+      "bytes": 91073,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "桌面深色设置中心 · 七分组",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 885.3,
+        "y": 527.8,
+        "radius": 18.65,
+        "elevation": 26.58,
+        "azimuth": 101.71,
+        "phase": 0.2509,
+        "illumination": 0.5027,
+        "theta": 1.732
+      },
+      "sun": {
+        "visible": true,
+        "x": 294.8,
+        "y": 772.2,
+        "radius": 9.45,
+        "elevation": 35.37875541632019,
+        "azimuth": 213.73330480965294
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/desktop-dark-reference-lines.jpg",
+      "bytes": 139575,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "桌面深色 · 天球赤道+黄道+银道面三参考线独立开启",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "toggles": [
+        "showCelestialEquator",
+        "showEcliptic",
+        "showGalacticPlane"
+      ],
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": true,
+        "ecliptic": true,
+        "galacticPlane": true,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 885.3,
+        "y": 527.8,
+        "radius": 18.65,
+        "elevation": 26.58,
+        "azimuth": 101.71,
+        "phase": 0.2509,
+        "illumination": 0.5027,
+        "theta": 1.732
+      },
+      "sun": {
+        "visible": true,
+        "x": 294.8,
+        "y": 772.2,
+        "radius": 9.45,
+        "elevation": 35.37875541632019,
+        "azimuth": 213.73330480965294
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/desktop-light-home.jpg",
+      "bytes": 137096,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "桌面浅色首屏 · 广州 · 默认图层",
+      "viewport": "1440x900",
+      "theme": "light",
+      "location": "广州 23.1291,113.2644",
+      "timezone": "Asia/Shanghai",
+      "tiles": "real Esri/OpenFreeMap 网络瓦片",
+      "surface": "light",
+      "zoom": 2.2,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 885.3,
+        "y": 527.9,
+        "radius": 18.65,
+        "elevation": 26.61,
+        "azimuth": 101.73,
+        "phase": 0.2509,
+        "illumination": 0.5027,
+        "theta": 1.7323
+      },
+      "sun": {
+        "visible": true,
+        "x": 294.6,
+        "y": 772.1,
+        "radius": 9.45,
+        "elevation": 35.359725656203814,
+        "azimuth": 213.76815607298158
+      },
+      "tileNet": {
+        "esriReq": 37,
+        "esriResp": 37,
+        "esriOk": 37,
+        "ofmResp": 1,
+        "ofmOk": 1
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/desktop-light-settings.jpg",
+      "bytes": 105733,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "桌面浅色设置中心",
+      "viewport": "1440x900",
+      "theme": "light",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "surface": "light",
+      "zoom": 2.2,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 885.3,
+        "y": 527.9,
+        "radius": 18.65,
+        "elevation": 26.61,
+        "azimuth": 101.73,
+        "phase": 0.2509,
+        "illumination": 0.5027,
+        "theta": 1.7323
+      },
+      "sun": {
+        "visible": true,
+        "x": 294.6,
+        "y": 772.1,
+        "radius": 9.45,
+        "elevation": 35.359725656203814,
+        "azimuth": 213.76815607298158
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/desktop-dark-geo-markers.jpg",
+      "bytes": 137442,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "桌面深色 · 地理赤道+太阳直射点+月球下点（地理符号，非天空本体）",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "toggles": [
+        "showGeographicEquator",
+        "showSubsolarPoint",
+        "showSublunarPoint"
+      ],
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": true,
+        "subsolarPoint": true,
+        "sublunarPoint": true
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 885.3,
+        "y": 528,
+        "radius": 18.65,
+        "elevation": 26.63,
+        "azimuth": 101.74,
+        "phase": 0.2509,
+        "illumination": 0.5027,
+        "theta": 1.7325
+      },
+      "sun": {
+        "visible": true,
+        "x": 294.5,
+        "y": 772,
+        "radius": 9.45,
+        "elevation": 35.347292098637205,
+        "azimuth": 213.79089778696726
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/desktop-dark-sun-noon.jpg",
+      "bytes": 129462,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "桌面深色 · 广州当地正午太阳本体（天穹）与地图层面区分",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "timeOverrideUtc": "2026-12-17T04:15:00Z",
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 0,
+        "elevation": -1.77,
+        "azimuth": 89.28,
+        "phase": 0.248,
+        "illumination": 0.4938,
+        "theta": 0
+      },
+      "sun": {
+        "visible": true,
+        "x": 527,
+        "y": 841.3,
+        "radius": 9.45,
+        "elevation": 43.49570082390933,
+        "azimuth": 177.50724812586407
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/moon-waxing-crescent.jpg",
+      "bytes": 115493,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "月相 · 蛾眉月（新月后，洛杉矶午后东侧低空）",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "洛杉矶 34.0522,-118.2437",
+      "timezone": "America/Los_Angeles",
+      "timeOverrideUtc": "2026-12-09T17:00:00Z",
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": -118.24,
+        "lat": 34.05
+      },
+      "place": "越秀区",
+      "meta": "34.052°N, 118.244°W · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 769.3,
+        "y": 724.2,
+        "radius": 18.65,
+        "elevation": 11.96,
+        "azimuth": 136.6,
+        "phase": 0.0204,
+        "illumination": 0.0055,
+        "theta": 2.2128
+      },
+      "sun": {
+        "visible": true,
+        "x": 758,
+        "y": 739,
+        "radius": 9.45,
+        "elevation": 20.868871043323278,
+        "azimuth": 139.36002291702908
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/moon-first-quarter.jpg",
+      "bytes": 96769,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "月相 · 上弦月（洛杉矶傍晚西南天空）",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "洛杉矶 34.0522,-118.2437",
+      "timezone": "America/Los_Angeles",
+      "timeOverrideUtc": "2026-12-17T05:00:00Z",
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": -118.24,
+        "lat": 34.05
+      },
+      "place": "越秀区",
+      "meta": "34.052°N, 118.244°W · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 162.8,
+        "y": 619.3,
+        "radius": 18.65,
+        "elevation": 32.99,
+        "azimuth": 244.01,
+        "phase": 0.249,
+        "illumination": 0.497,
+        "theta": -1.8409
+      },
+      "sun": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 9.45,
+        "elevation": -51.738078744869576,
+        "azimuth": 274.83709724538346
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/moon-full.jpg",
+      "bytes": 99072,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "月相 · 满月（洛杉矶晚间东侧天空）",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "洛杉矶 34.0522,-118.2437",
+      "timezone": "America/Los_Angeles",
+      "timeOverrideUtc": "2026-12-24T03:00:00Z",
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": -118.24,
+        "lat": 34.05
+      },
+      "place": "越秀区",
+      "meta": "34.052°N, 118.244°W · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 878.5,
+        "y": 345.1,
+        "radius": 18.65,
+        "elevation": 26.32,
+        "azimuth": 74.12,
+        "phase": 0.5025,
+        "illumination": 0.9988,
+        "theta": -1.8608
+      },
+      "sun": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 9.45,
+        "elevation": -26.34332546943221,
+        "azimuth": 258.4257810556479
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/moon-last-quarter.jpg",
+      "bytes": 108205,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "月相 · 下弦月（洛杉矶清晨南侧天空）",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "洛杉矶 34.0522,-118.2437",
+      "timezone": "America/Los_Angeles",
+      "timeOverrideUtc": "2026-12-30T14:00:00Z",
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": -118.24,
+        "lat": 34.05
+      },
+      "place": "越秀区",
+      "meta": "34.052°N, 118.244°W · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 442.5,
+        "y": 838.9,
+        "radius": 18.65,
+        "elevation": 49.01,
+        "azimuth": 189.84,
+        "phase": 0.743,
+        "illumination": 0.5219,
+        "theta": 0.1419
+      },
+      "sun": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 9.45,
+        "elevation": -11.841224631592464,
+        "azimuth": 110.05709095114457
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/earth-zoom-default.jpg",
+      "bytes": 135011,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "地球默认视角 zoom 2.2",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "surface": "dark",
+      "zoom": 2.2,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 885.3,
+        "y": 528.3,
+        "radius": 18.65,
+        "elevation": 26.71,
+        "azimuth": 101.78,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 1.7332
+      },
+      "sun": {
+        "visible": true,
+        "x": 294.1,
+        "y": 771.7,
+        "radius": 9.45,
+        "elevation": 35.301201413105765,
+        "azimuth": 213.87499991172442
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/earth-zoom-1.5x.jpg",
+      "bytes": 162461,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "地球缩放 · 1.5× 缩放",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州 23.1291,113.2644",
+      "timezone": "Asia/Shanghai",
+      "requestedZoom": 3.3,
+      "tiles": "real Esri 网络瓦片",
+      "surface": "dark",
+      "zoom": 3.3,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 1341.4,
+        "y": 623.4,
+        "radius": 17.06,
+        "elevation": 26.71,
+        "azimuth": 101.78,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 1.6634
+      },
+      "sun": {
+        "visible": false,
+        "x": 24.7,
+        "y": 1172.9,
+        "radius": 9.45,
+        "elevation": 35.301201413105765,
+        "azimuth": 213.87499991172442
+      },
+      "tileNet": {
+        "esriReq": 73,
+        "esriResp": 73,
+        "esriOk": 73,
+        "ofmResp": 14,
+        "ofmOk": 14
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/earth-zoom-2x.jpg",
+      "bytes": 188251,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "地球缩放 · 2× 缩放",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州 23.1291,113.2644",
+      "timezone": "Asia/Shanghai",
+      "requestedZoom": 4.4,
+      "tiles": "real Esri 网络瓦片",
+      "surface": "dark",
+      "zoom": 4.4,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 1376.4,
+        "y": 630.7,
+        "radius": 16.01,
+        "elevation": 26.71,
+        "azimuth": 101.78,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 1.6634
+      },
+      "sun": {
+        "visible": false,
+        "x": 4.3,
+        "y": 1203.2,
+        "radius": 9.45,
+        "elevation": 35.301201413105765,
+        "azimuth": 213.87499991172442
+      },
+      "tileNet": {
+        "esriReq": 103,
+        "esriResp": 103,
+        "esriOk": 103,
+        "ofmResp": 24,
+        "ofmOk": 24
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/earth-zoom-3x.jpg",
+      "bytes": 178169,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "地球缩放 · 3× 缩放",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州 23.1291,113.2644",
+      "timezone": "Asia/Shanghai",
+      "requestedZoom": 6.6,
+      "tiles": "real Esri 网络瓦片",
+      "surface": "dark",
+      "zoom": 6.6,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 1376.4,
+        "y": 630.7,
+        "radius": 14.64,
+        "elevation": 26.71,
+        "azimuth": 101.78,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 1.6634
+      },
+      "sun": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 9.45,
+        "elevation": 35.301201413105765,
+        "azimuth": 213.87499991172442
+      },
+      "tileNet": {
+        "esriReq": 148,
+        "esriResp": 148,
+        "esriOk": 148,
+        "ofmResp": 30,
+        "ofmOk": 30
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/earth-zoom-11.jpg",
+      "bytes": 265837,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "地球缩放 · 城市级缩放 z11",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州 23.1291,113.2644",
+      "timezone": "Asia/Shanghai",
+      "requestedZoom": 11,
+      "tiles": "real Esri 网络瓦片",
+      "surface": "dark",
+      "zoom": 11,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 1376.4,
+        "y": 630.7,
+        "radius": 14.64,
+        "elevation": 26.71,
+        "azimuth": 101.78,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 1.6634
+      },
+      "sun": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 9.45,
+        "elevation": 35.301201413105765,
+        "azimuth": 213.87499991172442
+      },
+      "tileNet": {
+        "esriReq": 183,
+        "esriResp": 183,
+        "esriOk": 183,
+        "ofmResp": 41,
+        "ofmOk": 41
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/earth-zoom-max.jpg",
+      "bytes": 158646,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "地球缩放 · 最大允许缩放 z19",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州 23.1291,113.2644",
+      "timezone": "Asia/Shanghai",
+      "requestedZoom": 19,
+      "tiles": "real Esri 网络瓦片",
+      "surface": "dark",
+      "zoom": 19,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 1376.4,
+        "y": 630.7,
+        "radius": 14.64,
+        "elevation": 26.71,
+        "azimuth": 101.78,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 1.6634
+      },
+      "sun": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 9.45,
+        "elevation": 35.301201413105765,
+        "azimuth": 213.87499991172442
+      },
+      "tileNet": {
+        "esriReq": 195,
+        "esriResp": 195,
+        "esriOk": 195,
+        "ofmResp": 42,
+        "ofmOk": 42
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/earth-rotated-zoomout.jpg",
+      "bytes": 107601,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "地球缩回全球视角后真实拖拽旋转",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "location": "广州（拖拽后相机中心变化）",
+      "timezone": "Asia/Shanghai",
+      "surface": "dark",
+      "zoom": 2.14,
+      "center": {
+        "lng": 166.71,
+        "lat": 27.89
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": true,
+        "x": 608.6,
+        "y": 824.8,
+        "radius": 18.76,
+        "elevation": 61.76,
+        "azimuth": 165.26,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 2.9136
+      },
+      "sun": {
+        "visible": false,
+        "x": 0,
+        "y": 0,
+        "radius": 9.45,
+        "elevation": -5.095624642311798,
+        "azimuth": 246.2263496643902
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/mobile-dark-home.jpg",
+      "bytes": 117879,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "移动端深色首屏 · 广州",
+      "viewport": "390x844",
+      "theme": "dark",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "tiles": "real Esri/OpenFreeMap 网络瓦片",
+      "surface": "dark",
+      "zoom": 1.25,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": false,
+        "x": 427.5,
+        "y": 415.7,
+        "radius": 13.73,
+        "elevation": 26.8,
+        "azimuth": 101.83,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 0
+      },
+      "sun": {
+        "visible": true,
+        "x": 51.3,
+        "y": 580.3,
+        "radius": 4.5,
+        "elevation": 35.252279322892996,
+        "azimuth": 213.9639252642532
+      },
+      "tileNet": {
+        "esriReq": 15,
+        "esriResp": 15,
+        "esriOk": 15,
+        "ofmResp": 5,
+        "ofmOk": 5
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/mobile-dark-settings.jpg",
+      "bytes": 71329,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "移动端深色设置抽屉",
+      "viewport": "390x844",
+      "theme": "dark",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "surface": "dark",
+      "zoom": 1.25,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": false,
+        "x": 427.5,
+        "y": 415.7,
+        "radius": 13.73,
+        "elevation": 26.8,
+        "azimuth": 101.83,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 0
+      },
+      "sun": {
+        "visible": true,
+        "x": 51.3,
+        "y": 580.3,
+        "radius": 4.5,
+        "elevation": 35.252279322892996,
+        "azimuth": 213.9639252642532
+      }
+    },
+    {
+      "file": "docs/screenshots/v5/mobile-light-home.jpg",
+      "bytes": 123485,
+      "capturedAt": "2026-12-17T06:21:08.457Z",
+      "commit": "74dac06",
+      "scene": "移动端浅色首屏 · 广州",
+      "viewport": "390x844",
+      "theme": "light",
+      "location": "广州",
+      "timezone": "Asia/Shanghai",
+      "tiles": "real Esri/OpenFreeMap 网络瓦片",
+      "surface": "light",
+      "zoom": 1.25,
+      "center": {
+        "lng": 113.26,
+        "lat": 23.13
+      },
+      "place": "越秀区",
+      "meta": "23.129°N, 113.264°E · UTC+8",
+      "layers": {
+        "labels": true,
+        "boundaries": true,
+        "provinces": true,
+        "geographicEquator": false,
+        "subsolarPoint": false,
+        "sublunarPoint": false
+      },
+      "starLayers": {
+        "stars": true,
+        "milkyWay": true,
+        "celestialEquator": false,
+        "ecliptic": false,
+        "galacticPlane": false,
+        "sunBody": true,
+        "moonBody": true
+      },
+      "moon": {
+        "visible": false,
+        "x": 427.6,
+        "y": 415.7,
+        "radius": 13.73,
+        "elevation": 26.82,
+        "azimuth": 101.84,
+        "phase": 0.2509,
+        "illumination": 0.5028,
+        "theta": 0
+      },
+      "sun": {
+        "visible": true,
+        "x": 51.2,
+        "y": 580.2,
+        "radius": 4.5,
+        "elevation": 35.238519956719614,
+        "azimuth": 213.9888722878546
+      },
+      "tileNet": {
+        "esriReq": 15,
+        "esriResp": 15,
+        "esriOk": 15,
+        "ofmResp": 5,
+        "ofmOk": 5
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "scene": "desktop-dark-home",
+      "errors": []
+    },
+    {
+      "scene": "desktop-dark-reference",
+      "errors": []
+    },
+    {
+      "scene": "desktop-light",
+      "errors": []
+    },
+    {
+      "scene": "desktop-geo-markers",
+      "errors": []
+    },
+    {
+      "scene": "desktop-sun-noon",
+      "errors": []
+    },
+    {
+      "scene": "moon-phases",
+      "errors": []
+    },
+    {
+      "scene": "earth-zoom-rotation",
+      "errors": []
+    },
+    {
+      "scene": "mobile-dark",
+      "errors": []
+    },
+    {
+      "scene": "mobile-light",
+      "errors": []
+    }
+  ]
+}

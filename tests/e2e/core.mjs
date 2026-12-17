@@ -61,6 +61,9 @@ try {
           name: vm.name, title: document.title,
           slots: vm.slots.map((s) => ({ key: s.key, label: s.label, whenLocal: s.whenLocal, status: s.status })),
           bodyText: document.querySelector('#panel').innerText,
+          metaTitle: document.querySelector('#place-meta')?.title || '',
+          placeClock: document.querySelector('#place-clock')?.textContent || '',
+          timeZone: vm.timeZone, tzLabel: vm.tzLabel,
           scrollWidth: document.documentElement.scrollWidth, innerWidth: innerWidth,
         };
       });
@@ -73,8 +76,10 @@ try {
       assert.ok(info.slots[2].label.includes('明天'));
       assert.ok(info.slots.every((s) => /^\d{2}:\d{2}$/.test(s.whenLocal)));
       assert.ok(info.bodyText.includes('ECMWF'));
-      assert.ok(info.bodyText.includes('当地时区') && info.bodyText.includes('Asia/Shanghai'));
+      assert.equal(info.timeZone, 'Asia/Shanghai');
+      assert.ok(info.metaTitle.includes('Asia/Shanghai'), `地点标题未带 IANA 时区: ${info.metaTitle}`);
       assert.ok(info.bodyText.includes('UTC+8'));
+      assert.ok(info.placeClock.includes('当地'), `当地时钟文案异常: ${info.placeClock}`);
       assert.ok(!/今晚的|今晚值得|火烧云概率/.test(info.bodyText));
       assert.equal(info.scrollWidth, info.innerWidth);
     });
@@ -110,17 +115,16 @@ try {
     await step('主题连续切换：浅色→深色→浅色→跟随系统→深色', async () => {
       await page.click('#theme-seg [data-mode="dark"]');
       await page.waitForFunction(() => document.documentElement.dataset.surface === 'dark');
-      // 主题切换带 0.36–0.45s 的文字/底色交叉淡化，等待过渡收尾而不是写死 500ms
+      // 主题切换有过渡，等待计算样式到终值而不是读中间帧
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#panel')).backgroundColor === 'rgb(16, 24, 39)', null, { timeout: 3000 });
       await page.waitForFunction(() => getComputedStyle(document.querySelector('#panel')).color === 'rgb(240, 244, 250)', null, { timeout: 3000 });
       const darkBg = await page.evaluate(() => getComputedStyle(document.querySelector('#panel')).backgroundColor);
-      assert.notEqual(darkBg, 'rgb(255, 255, 255)');
-      const darkText = await page.evaluate(() => getComputedStyle(document.querySelector('#panel')).color);
-      assert.equal(darkText, 'rgb(240, 244, 250)');
+      assert.equal(darkBg, 'rgb(16, 24, 39)');
       await page.click('#theme-seg [data-mode="light"]');
       await page.waitForFunction(() => document.documentElement.dataset.surface === 'light');
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('#panel')).backgroundColor === 'rgb(255, 255, 255)', null, { timeout: 3000 });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#panel')).backgroundColor === 'rgb(250, 249, 245)', null, { timeout: 3000 });
       const lightBg = await page.evaluate(() => getComputedStyle(document.querySelector('#panel')).backgroundColor);
-      assert.equal(lightBg, 'rgb(255, 255, 255)');
+      assert.equal(lightBg, 'rgb(250, 249, 245)');
       await page.click('#theme-seg [data-mode="sky"]');
       await page.waitForFunction(() => document.documentElement.dataset.surface === 'light'); // 系统 light
       await page.click('#theme-seg [data-mode="dark"]');
@@ -172,11 +176,15 @@ try {
         return {
           bg: getComputedStyle(ov).backgroundColor,
           labels: [...document.querySelectorAll('#settings-body .set-label')].map((e) => e.textContent),
+          groups: [...document.querySelectorAll('#settings-body .set-group-title, #settings-body .set-details summary')].map((e) => e.textContent.trim()),
           drawerRight: document.querySelector('#settings-drawer').getBoundingClientRect().right,
         };
       });
       assert.ok(info.bg.startsWith('rgba('));
-      assert.deepEqual(info.labels, ['默认常驻城市', '温度单位', '风速单位', '时间格式', '底图风格', '外观模式', '画质档位', '地图显示', '缓存']);
+      assert.deepEqual(info.labels, ['外观模式', '底图风格', '画质档位', '温度单位', '风速单位', '时间格式']);
+      for (const g of ['默认常驻城市', '地球地图图层', '天空与天文', '辅助参考线（默认关闭）', '恢复与缓存']) {
+        assert.ok(info.groups.some((x) => x.includes(g)), `设置分组缺失: ${g}`);
+      }
       assert.ok(info.drawerRight <= 1440);
       await page.click('#btn-settings-close');
       await page.waitForFunction(() => document.querySelector('#settings-overlay').hidden);
@@ -320,6 +328,7 @@ try {
     await step('移动端深色主题与设置抽屉在视口内', async () => {
       await mp.click('#theme-seg [data-mode="dark"]');
       await mp.waitForFunction(() => document.documentElement.dataset.surface === 'dark');
+      await mp.waitForFunction(() => getComputedStyle(document.querySelector('#panel')).backgroundColor === 'rgb(16, 24, 39)', null, { timeout: 3000 });
       const bg = await mp.evaluate(() => getComputedStyle(document.querySelector('#panel')).backgroundColor);
       assert.equal(bg, 'rgb(16, 24, 39)');
       await mp.click('#btn-settings');

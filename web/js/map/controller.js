@@ -11,13 +11,15 @@
  * 坐标顺序：MapLibre 一律 `[lon, lat]`。对外接口传 `(lat, lon)`，在入口处转换。
  */
 
-import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612170430';
-import { compass16, compassZh } from '../core/compass.js?v=202612170430';
-import { renderNightOverlay, NIGHT_OVERLAY_W, NIGHT_OVERLAY_H } from './night-overlay.js?v=202612170430';
-import { moonPosition } from './starfield.js?v=202612170430';
-import { registerPolarTileProtocols, POLAR_TILE_URLS, setPolarDeclination } from './polar-tiles.js?v=202612170430';
+import * as maplibregl from '../../vendor/maplibre/maplibre-gl.mjs?v=202612171437';
+import { compass16, compassZh } from '../core/compass.js?v=202612171437';
+import { renderNightOverlay, NIGHT_OVERLAY_W, NIGHT_OVERLAY_H } from './night-overlay.js?v=202612171437';
+import { moonPosition } from './starfield.js?v=202612171437';
+import { registerPolarTileProtocols, BASE_TILE_URLS, POLAR_OVERLAY_URLS, setPolarDeclination } from './polar-tiles.js?v=202612171437';
+import { registerLocalEarthProtocol } from './local-earth.js?v=202612171437';
 
 registerPolarTileProtocols(maplibregl);
+registerLocalEarthProtocol(maplibregl);
 
 export { compass16, compassZh };
 
@@ -30,7 +32,13 @@ const ATTRIBUTION = 'Imagery &copy; Esri, Maxar, Earthstar Geographics &mdash; '
   + '<a href="https://openfreemap.org/">OpenFreeMap</a>';
 
 const LAYER = {
+  fallback: 'earth-fallback',
   imagery: 'satellite-imagery',
+  baseDark: 'base-dark',
+  baseTerrain: 'base-terrain',
+  polarNorth: 'polar-overlay-north',
+  polarSouth: 'polar-overlay-south',
+  equator: 'geographic-equator',
   rayGlow: 'sun-ray-glow',
   night: 'night-shading',
   pin: 'site-pin',
@@ -44,7 +52,13 @@ const LAYER = {
 };
 
 const SRC = {
+  fallback: 'earth-fallback',
   imagery: 'satellite-imagery',
+  baseDark: 'base-dark-source',
+  baseTerrain: 'base-terrain-source',
+  polarNorth: 'polar-overlay-north-source',
+  polarSouth: 'polar-overlay-south-source',
+  equator: 'geographic-equator-source',
   night: 'night-shading',
   vector: 'openmaptiles',
   ray: 'ray-src',
@@ -200,7 +214,11 @@ function zhFallbackFor(nameEn) {
  * @param {Function} [opts.onUserInput] 用户拖动或滚轮缩放时触发
  * @returns {Object}
  */
-export function createMapController({ containerId, onPick, onUserInput }) {
+export function createMapController({ containerId, onPick, onUserInput, onBaseStyleSettled }) {
+  let styleLoadedOnce = false;
+  // 不用 isStyleLoaded()：MapLibre 在任一瓦片源仍有待返回请求时会报 false，
+  // 上游瓦片慢时不能让底图切换/图层同步全部判为未就绪。
+  const mapReady = () => { try { return !!map && (styleLoadedOnce || map.isStyleLoaded()); } catch { return false; } };
   let subsolar = { ...subsolarPoint(new Date()), lonRad: 0 };
   subsolar.lonRad = subsolar.lonDeg * Math.PI / 180;
   // 极区夜半球预合成随太阳赤纬与直射经度变化；每 0.5° 赤纬 / 10° 经度换一次 URL 版本重载极区瓦片。
@@ -216,31 +234,46 @@ export function createMapController({ containerId, onPick, onUserInput }) {
   nightCanvas.height = NIGHT_OVERLAY_H;
   renderNightOverlay(nightCanvas, subsolar);
   let nightPauseTimer = 0;
+  let nightEnsureTimer = 0;
+  let nightEnsureAttempts = 0;
   let surfaceMode = document.documentElement.getAttribute('data-surface') === 'dark' ? 'dark' : 'light';
-  const layerPrefs = { labels: true, boundaries: true, celestial: true };
+  // 每个图层独立开关；默认克制：地名/国界开，辅助线、直射点与月球下点默认关。
+  const layerPrefs = {
+    labels: true,
+    boundaries: true,
+    provinces: true,
+    geographicEquator: false,
+    subsolarPoint: false,
+    sublunarPoint: false,
+  };
 
   // ---- 底图风格（设置中心切换）：卫星写实 / 暗夜极简 / 地形
+  // 三套全球底图 source 的 URL 永远稳定（BASE_TILE_URLS），切换风格只改 layer visibility/opacity，
+  // 不调用 setTiles，不重建 style，旧底图保留到新底图 source 加载完成。
   const BASE_STYLES = {
     satellite: {
-      tiles: POLAR_TILE_URLS.satellite, attribution: ATTRIBUTION, tileSize: 256, maxzoom: 19,
+      tiles: BASE_TILE_URLS.satellite, attribution: ATTRIBUTION, tileSize: 256, maxzoom: 19,
+      source: SRC.imagery, layer: LAYER.imagery,
       paint: {
         'raster-saturation': -0.14, 'raster-contrast': 0.04,
         'raster-brightness-min': 0.02, 'raster-brightness-max': 0.94,
       },
     },
     dark: {
-      tiles: POLAR_TILE_URLS.dark,
+      tiles: BASE_TILE_URLS.dark,
       attribution: 'Dark Gray Canvas &copy; Esri',
       tileSize: 256, maxzoom: 16,
+      source: SRC.baseDark, layer: LAYER.baseDark,
       paint: {
         'raster-saturation': -0.2, 'raster-contrast': 0.12,
         'raster-brightness-min': 0.0, 'raster-brightness-max': 0.82,
       },
     },
     terrain: {
-      tiles: POLAR_TILE_URLS.terrain,
+      tiles: BASE_TILE_URLS.terrain,
       attribution: 'Terrain &copy; Esri, National Geographic, DeLorme, HERE',
       tileSize: 256, maxzoom: 13,
+      source: SRC.baseTerrain, layer: LAYER.baseTerrain,
       paint: {
         'raster-saturation': 0.08, 'raster-contrast': 0.06,
         'raster-brightness-min': 0.0, 'raster-brightness-max': 1.0,
@@ -248,40 +281,186 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     },
   };
   let baseStyle = 'satellite';
+  let baseTransitionToken = 0;
+  let baseSwitchTimer = 0;
+  const diagnostics = {
+    baseUrl: BASE_TILE_URLS.satellite,
+    polarUrl: '',
+    globalBaseSetTilesCalls: 0,
+    polarSetTilesCalls: 0,
+    polarUpdates: 0,
+    baseSwitchEvents: [],
+    errors: [],
+    contextLost: 0,
+    contextRestored: 0,
+    contextLostState: false,
+    lastPolarUpdateAt: null,
+  };
 
-  /** 应用底图风格：换瓦片源 + 调色（源未加载时静默跳过）。 */
+  const polarOverlayUrl = (kind) => `${POLAR_OVERLAY_URLS[kind] || POLAR_OVERLAY_URLS.satellite}?d=${polarBucket}&l=${polarLonBucket}`;
+  const equatorLine = {
+    type: 'Feature',
+    properties: {},
+    geometry: {
+      type: 'LineString',
+      coordinates: Array.from({ length: 181 }, (_, i) => [-180 + i * 2, 0]),
+    },
+  };
+
+  const baseLayerSpec = (key, visible) => {
+    const spec = BASE_STYLES[key];
+    return {
+      id: spec.layer,
+      type: 'raster',
+      source: spec.source,
+      minzoom: 0,
+      layout: { visibility: visible ? 'visible' : 'none' },
+      paint: {
+        'raster-fade-duration': 0,
+        'raster-resampling': 'linear',
+        'raster-opacity': 1,
+        ...spec.paint,
+      },
+    };
+  };
+  const polarLayerSpec = (id, source, visible) => {
+    const paint = BASE_STYLES.satellite.paint;
+    return {
+      id, type: 'raster', source, minzoom: 0,
+      layout: { visibility: visible ? 'visible' : 'none' },
+      paint: {
+        'raster-fade-duration': 0,
+        'raster-resampling': 'linear',
+        'raster-opacity': 1,
+        ...paint,
+      },
+    };
+  };
+
+  /** 底图风格切换：新底图 source 加载完成才隐藏旧底图；超时失败则保留旧底图。 */
   const applyBaseStyle = (key) => {
-    const spec = BASE_STYLES[key] || BASE_STYLES.satellite;
-    baseStyle = BASE_STYLES[key] ? key : 'satellite';
+    const nextKey = BASE_STYLES[key] ? key : 'satellite';
+    if (!mapReady()) { baseStyle = nextKey; return; }
+    const prevKey = baseStyle;
+    baseStyle = nextKey;
     try {
-      const src = map.getSource(SRC.imagery);
-      if (src && typeof src.setTiles === 'function') {
-        src.setTiles([polarUrl(spec.tiles)]);
-      }
-      for (const [prop, value] of Object.entries(spec.paint)) {
-        try { map.setPaintProperty(LAYER.imagery, prop, value); } catch { /* 忽略 */ }
-      }
-      try { map.setLayoutProperty(LAYER.imagery, 'visibility', 'visible'); } catch { /* 忽略 */ }
+      const next = BASE_STYLES[nextKey];
+      const prev = BASE_STYLES[prevKey];
+      map.setLayoutProperty(next.layer, 'visibility', 'visible');
+      map.setPaintProperty(next.layer, 'raster-opacity', 1);
+      if (prevKey === nextKey) { syncPolarOverlay(nextKey); return; }
+      // 旧底图保持可见且不透明，垫在新底图之下（层序固定，无论谁在上都通过最终隐藏旧层完成切换）
+      map.setLayoutProperty(prev.layer, 'visibility', 'visible');
+      map.setPaintProperty(prev.layer, 'raster-opacity', 1);
+      syncPolarOverlay(nextKey);
+      const token = ++baseTransitionToken;
+      const t0 = performance.now();
+      let poll = 0;
+      let settled = false;
+      const finish = (ok) => {
+        if (settled || token !== baseTransitionToken) return;
+        settled = true;
+        clearInterval(poll);
+        try { map.off('sourcedata', onSource); } catch { /* 忽略 */ }
+        try {
+          if (ok) {
+            map.setPaintProperty(prev.layer, 'raster-opacity', 0);
+            map.setLayoutProperty(prev.layer, 'visibility', 'none');
+          } else {
+            // 新底图超时/失败：回退旧底图，不留空球
+            map.setLayoutProperty(next.layer, 'visibility', 'none');
+            map.setLayoutProperty(prev.layer, 'visibility', 'visible');
+            map.setPaintProperty(prev.layer, 'raster-opacity', 1);
+            baseStyle = prevKey;
+            syncPolarOverlay(prevKey);
+          }
+        } catch { /* 样式重建期间忽略 */ }
+        diagnostics.baseSwitchEvents.push({
+          from: prevKey, to: nextKey, ok, ms: Math.round(performance.now() - t0),
+        });
+        if (diagnostics.baseSwitchEvents.length > 30) diagnostics.baseSwitchEvents.shift();
+        try { onBaseStyleSettled?.(baseStyle, ok); } catch { /* 回调失败不影响地图 */ }
+      };
+      const onSource = (e) => {
+        if (e.sourceId === next.source && map.isSourceLoaded(next.source)) finish(true);
+      };
+      map.on('sourcedata', onSource);
+      poll = setInterval(() => {
+        if (settled) { clearInterval(poll); return; }
+        if (map.isSourceLoaded(next.source)) finish(true);
+        else if (performance.now() - t0 > 4500) finish(false);
+      }, 180);
     } catch {
       /* 样式尚未加载 */
     }
   };
 
+  /** 同步极区 overlay source（只动南/北 overlay，不碰全球底图 source）。 */
+  const syncPolarOverlay = (kind = baseStyle) => {
+    const paint = BASE_STYLES[kind]?.paint || BASE_STYLES.satellite.paint;
+    const url = polarOverlayUrl(kind);
+    try {
+      for (const [srcId, layerId] of [[SRC.polarNorth, LAYER.polarNorth], [SRC.polarSouth, LAYER.polarSouth]]) {
+        const src = map.getSource(srcId);
+        if (src && typeof src.setTiles === 'function') {
+          src.setTiles([url]);
+          diagnostics.polarSetTilesCalls += 1;
+        }
+        if (map.getLayer(layerId)) {
+          for (const [prop, value] of Object.entries(paint)) {
+            try { map.setPaintProperty(layerId, prop, value); } catch { /* 忽略 */ }
+          }
+          map.setLayoutProperty(layerId, 'visibility', 'visible');
+        }
+      }
+      diagnostics.polarUrl = url;
+    } catch { /* 样式尚未就绪 */ }
+  };
+
+  // 矢量底图（国界/地名）不直接写远程 TileJSON URL：上游慢或不可达时 MapLibre 会卡在 style 加载，
+  // 整个地图交互/主题/相机逻辑都进不去。先给空 tiles 让 style.load 立即完成，再带 6.5s 超时异步注入真实瓦片。
+  // 用内置空瓦片协议占位：tiles 为空数组时 MapLibre 会对 undefined 模板调用 replace 并抛错，
+  // 自定义协议返回空 MVT buffer，不触发网络、不卡 style.load，hydrate 成功后替换为真实瓦片。
+  try { maplibregl.addProtocol('agvector-empty', async () => ({ data: new ArrayBuffer(0) })); } catch { /* 重复注册忽略 */ }
+  const VECTOR_FALLBACK = {
+    type: 'vector', tiles: ['agvector-empty://tile/{z}/{x}/{y}'], maxzoom: 14,
+    attribution: '&copy; OpenMapTiles &copy; OpenStreetMap contributors',
+  };
   const style = {
     version: 8,
     glyphs: GLYPHS,
     transition: { duration: 0, delay: 0 },
     sources: {
-      [SRC.imagery]: {
-        type: 'raster', tiles: [polarUrl(POLAR_TILE_URLS.satellite)], tileSize: 256, minzoom: 0, maxzoom: 19, attribution: ATTRIBUTION,
+      [SRC.fallback]: {
+        type: 'raster',
+        tiles: ['aglocal-earth://tile/{z}/{x}/{y}'],
+        tileSize: 256, minzoom: 0, maxzoom: 4,
       },
+      [SRC.imagery]: {
+        type: 'raster', tiles: [BASE_TILE_URLS.satellite], tileSize: 256, minzoom: 0, maxzoom: 19, attribution: ATTRIBUTION,
+      },
+      [SRC.baseDark]: {
+        type: 'raster', tiles: [BASE_TILE_URLS.dark], tileSize: 256, minzoom: 0, maxzoom: 16, attribution: 'Dark Gray Canvas &copy; Esri',
+      },
+      [SRC.baseTerrain]: {
+        type: 'raster', tiles: [BASE_TILE_URLS.terrain], tileSize: 256, minzoom: 0, maxzoom: 13, attribution: 'Terrain &copy; Esri, National Geographic, DeLorme, HERE',
+      },
+      [SRC.polarNorth]: {
+        type: 'raster', tiles: [polarOverlayUrl('satellite')], tileSize: 256, minzoom: 0, maxzoom: 19,
+        bounds: [-180, 77, 180, 85.0511],
+      },
+      [SRC.polarSouth]: {
+        type: 'raster', tiles: [polarOverlayUrl('satellite')], tileSize: 256, minzoom: 0, maxzoom: 19,
+        bounds: [-180, -85.0511, 180, -77],
+      },
+      [SRC.equator]: { type: 'geojson', data: equatorLine },
       [SRC.night]: {
         type: 'canvas',
         canvas: nightCanvas,
         animate: false,
         coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]],
       },
-      [SRC.vector]: { type: 'vector', url: VECTOR_TILES },
+      [SRC.vector]: { ...VECTOR_FALLBACK },
       [SRC.ray]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       [SRC.rayLabel]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       [SRC.pin]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
@@ -295,20 +474,20 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         type: 'background',
         paint: { 'background-color': '#0b1a2c' },
       },
+      // 零网络本地地球兜底：冷启动/上游瓦片慢或失败时永远有可辨认的地球
       {
-        id: LAYER.imagery,
+        id: LAYER.fallback,
         type: 'raster',
-        source: SRC.imagery,
+        source: SRC.fallback,
         minzoom: 0,
-        paint: {
-          'raster-fade-duration': 0,
-          'raster-resampling': 'linear',
-          'raster-saturation': -0.14,
-          'raster-contrast': 0.04,
-          'raster-brightness-min': 0.02,
-          'raster-brightness-max': 0.94,
-        },
+        paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 },
       },
+      baseLayerSpec('satellite', true),
+      baseLayerSpec('dark', false),
+      baseLayerSpec('terrain', false),
+      // 极区预合成 overlay：只覆盖 |lat| > 77°，位于底图之上、夜半球之下
+      polarLayerSpec(LAYER.polarNorth, SRC.polarNorth, true),
+      polarLayerSpec(LAYER.polarSouth, SRC.polarSouth, true),
       {
         id: LAYER.night,
         type: 'raster',
@@ -317,6 +496,19 @@ export function createMapController({ containerId, onPick, onUserInput }) {
           'raster-fade-duration': 0,
           'raster-resampling': 'linear',
           'raster-opacity': 1,
+        },
+      },
+      // 地理赤道：贴合 MapLibre globe 地表纬度 0°，与天球赤道无关
+      {
+        id: LAYER.equator,
+        type: 'line',
+        source: SRC.equator,
+        layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#69b7ff',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 6, 1.4, 12, 2.0],
+          'line-opacity': 0.78,
+          'line-dasharray': [2.2, 1.6],
         },
       },
       // 机位圆点压在国界与地名标注下面：选中圆点不再遮挡地名文字
@@ -403,6 +595,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         source: SRC.celestialSun,
         maxzoom: 7,
         layout: {
+          visibility: 'none',
           'icon-image': 'sun-orb',
           'icon-size': ['interpolate', ['linear'], ['zoom'], 0, 0.46, 3, 0.36, 6, 0.28],
           'icon-allow-overlap': true,
@@ -425,6 +618,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         source: SRC.celestialMoon,
         maxzoom: 7,
         layout: {
+          visibility: 'none',
           'icon-image': 'moon-orb',
           'icon-size': ['interpolate', ['linear'], ['zoom'], 0, 0.34, 3, 0.27, 6, 0.22],
           'icon-allow-overlap': true,
@@ -470,6 +664,31 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     // 左下角版权信息改由 index.html 的 #map-attrib 固定按钮 + 绝对定位浮层实现。
     attributionControl: false,
   });
+
+  // ---- WebGL 上下文丢失/恢复与 source 错误诊断
+  (() => {
+    const canvas = map.getCanvas();
+    diagnostics.contextLostState = false;
+    canvas.addEventListener('webglcontextlost', (ev) => {
+      ev.preventDefault();
+      diagnostics.contextLost += 1;
+      diagnostics.contextLostState = true;
+      const el = document.getElementById('map-state');
+      if (el) { el.textContent = '地图渲染上下文丢失，正在恢复…'; el.hidden = false; }
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      diagnostics.contextRestored += 1;
+      diagnostics.contextLostState = false;
+      const el = document.getElementById('map-state');
+      if (el) el.hidden = true;
+      try { map.resize(); map.triggerRepaint(); } catch { /* 忽略 */ }
+    });
+    map.on('error', (e) => {
+      const msg = String(e?.error?.message || e?.error || '').slice(0, 220);
+      diagnostics.errors.push({ sourceId: e?.sourceId || null, message: msg, at: Date.now() });
+      if (diagnostics.errors.length > 40) diagnostics.errors.shift();
+    });
+  })();
 
   // ---- 自定义拖拽：灵敏度 0.62、短惯性、拖后抑制误触 click；不改变双指缩放/滚轮缩放
   (() => {
@@ -565,10 +784,40 @@ export function createMapController({ containerId, onPick, onUserInput }) {
         map.triggerRepaint();
         if (nightPauseTimer) clearTimeout(nightPauseTimer);
         nightPauseTimer = setTimeout(() => {
-          try { if (typeof src.pause === 'function') src.pause(); } catch { /* 忽略 */ }
-        }, 80);
+          try {
+            // CanvasSource.pause() 会同步调用 prepare()：把最新 canvas 上传为 GPU 纹理。
+            if (typeof src.pause === 'function') src.pause();
+          } catch { /* 忽略 */ }
+          nightPauseTimer = 0;
+          // pause() 本身不会触发重绘，必须再 triggerRepaint，否则纹理已更新但画面停在旧帧。
+          try { map.triggerRepaint(); } catch { /* 忽略 */ }
+        }, 60);
       }
     } catch { /* 纹理刷新失败不影响地图交互 */ }
+  };
+
+  // style.load 时 CanvasSource 的瓦片集合可能尚未建立，此时 pause()->prepare() 会直接返回；
+  // 首帧渲染后必须重试上传，直到纹理与 tile 真正 loaded，避免窄屏/慢网络下夜半球长时间显示未初始化黑纹理。
+  const nightTextureReady = () => {
+    try {
+      const src = map.getSource(SRC.night);
+      if (!src || !src.texture) return false;
+      const tiles = src.tiles || {};
+      const keys = Object.keys(tiles);
+      return keys.length > 0 && keys.every((k) => tiles[k].state === 'loaded');
+    } catch { return false; }
+  };
+  const ensureNightTexture = () => {
+    const tick = () => {
+      nightEnsureTimer = 0;
+      if (nightTextureReady()) { try { map.triggerRepaint(); } catch { /* 忽略 */ } return; }
+      refreshNightTexture();
+      nightEnsureAttempts += 1;
+      if (nightEnsureAttempts < 18) nightEnsureTimer = setTimeout(tick, 120);
+    };
+    nightEnsureAttempts = 0;
+    if (nightEnsureTimer) clearTimeout(nightEnsureTimer);
+    tick();
   };
 
   const addCelestialImages = () => {
@@ -582,6 +831,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     const sun = subsolarPoint(date);
     const moon = sublunarPoint(date);
     const moonPct = Math.round((moon.illumination || 0) * 100);
+    diagnostics.celestial = { sun, moon };
     setData(SRC.celestialSun, [{
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [sun.lonDeg, sun.declinationDeg] },
@@ -591,7 +841,7 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [moon.lonDeg, moon.latDeg] },
       properties: {
-        label: `☾ ${moon.phaseName || '月球'} ${moonPct}% · ${moon.latDeg >= 0 ? 'N' : 'S'}${Math.abs(moon.latDeg).toFixed(1)}°`,
+        label: `月球下点 ${moon.phaseName || '月球'} ${moonPct}% · ${moon.latDeg >= 0 ? 'N' : 'S'}${Math.abs(moon.latDeg).toFixed(1)}°`,
       },
     }]);
   };
@@ -604,24 +854,56 @@ export function createMapController({ containerId, onPick, onUserInput }) {
 
   const applyLayerPrefs = () => {
     try {
-      for (const id of PLACE_LABEL_LAYER_IDS) {
-        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs.labels ? 'visible' : 'none');
-      }
-      for (const id of [LAYER.boundaryCountry, LAYER.boundaryProvince]) {
-        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs.boundaries ? 'visible' : 'none');
-      }
-      for (const id of [LAYER.celestialSun, LAYER.celestialMoon]) {
-        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs.celestial ? 'visible' : 'none');
-      }
+      const setVis = (id, on) => {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+      };
+      for (const id of PLACE_LABEL_LAYER_IDS) setVis(id, !!layerPrefs.labels);
+      setVis(LAYER.boundaryCountry, !!layerPrefs.boundaries);
+      setVis(LAYER.boundaryProvince, !!(layerPrefs.boundaries && layerPrefs.provinces));
+      setVis(LAYER.equator, !!layerPrefs.geographicEquator);
+      setVis(LAYER.celestialSun, !!layerPrefs.subsolarPoint);
+      setVis(LAYER.celestialMoon, !!layerPrefs.sublunarPoint);
     } catch { /* 样式尚未就绪 */ }
   };
 
-  // 低缩放与高缩放共用同一份 Esri 卫星瓦片源，不再在 4.35 级切换贴图，
-  // 海岸线、行政边界与球面纹理天然对齐，也没有双层外壳。
+  // 底图/极区 overlay 常驻，缩放变化只保证可见，不切换贴图、不重建 source。
   const syncRasterLayersForZoom = () => {
     try {
-      if (map.getLayer(LAYER.imagery)) map.setLayoutProperty(LAYER.imagery, 'visibility', 'visible');
+      if (map.getLayer(LAYER.fallback) && map.getLayoutProperty(LAYER.fallback, 'visibility') === 'none') {
+        map.setLayoutProperty(LAYER.fallback, 'visibility', 'visible');
+      }
     } catch { /* 样式未就绪 */ }
+  };
+
+  let vectorHydrateStarted = false;
+  const hydrateVectorSource = () => {
+    if (vectorHydrateStarted) return;
+    vectorHydrateStarted = true;
+    diagnostics.vectorSource = 'pending';
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch { /* 忽略 */ } }, 6500);
+    fetch(VECTOR_TILES, { signal: ctrl.signal, cache: 'force-cache' })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`TileJSON ${res.status}`))))
+      .then((json) => {
+        clearTimeout(timer);
+        const tiles = Array.isArray(json?.tiles) ? json.tiles.filter((u) => typeof u === 'string' && /^https?:\/\//.test(u)) : [];
+        if (!tiles.length) throw new Error('TileJSON 无有效 tiles');
+        const src = map.getSource(SRC.vector);
+        if (src && typeof src.setTiles === 'function') {
+          src.setTiles(tiles);
+          if (Number.isFinite(json.minzoom) && 'minzoom' in src) src.minzoom = json.minzoom;
+          if (Number.isFinite(json.maxzoom) && 'maxzoom' in src) src.maxzoom = json.maxzoom;
+          map.triggerRepaint();
+          diagnostics.vectorSource = 'ready';
+        } else {
+          diagnostics.vectorSource = 'unavailable';
+        }
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        // 网络不可达：保留空矢量源（无国界/地名瓦片），不阻塞地球、星空与面板
+        diagnostics.vectorSource = 'offline';
+      });
   };
 
   const applyProjectionAndSky = () => {
@@ -631,17 +913,28 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       console.warn('[map] 球面投影不可用：', err.message || err);
     }
     applySky();
+    // 首屏按持久化的 baseStyle 只显示对应底图，其余隐藏（避免旧卫星层在暗色/地形下继续请求）
+    try {
+      for (const [k, spec] of Object.entries(BASE_STYLES)) {
+        map.setLayoutProperty(spec.layer, 'visibility', k === baseStyle ? 'visible' : 'none');
+      }
+    } catch { /* 样式异常时不阻断 */ }
     applyBaseStyle(baseStyle);
     addCelestialImages();
     applyLayerPrefs();
     updateCelestial(new Date());
     refreshNightTexture();
+    ensureNightTexture();
     syncRasterLayersForZoom();
+    hydrateVectorSource();
   };
-  map.on('style.load', applyProjectionAndSky);
-  map.once('idle', () => { addCelestialImages(); refreshNightTexture(); });
+  map.on('style.load', () => { styleLoadedOnce = true; applyProjectionAndSky(); });
+  map.once('idle', () => { addCelestialImages(); refreshNightTexture(); ensureNightTexture(); });
 
-  /** 太阳赤纬跨过半度或直射经度跨过 10° 时同步极区参数并重载当前底图的极区瓦片。 */
+  /**
+   * 太阳赤纬跨过半度或直射经度跨过 10°：只更新南/北两极 overlay source 的瓦片版本，
+   * 普通全球底图 source 的 URL 完全不变（globalBaseSetTilesCalls 始终为 0）。
+   */
   const syncPolarDeclination = (declinationDeg, subsolarLonDeg) => {
     const nextBucket = Math.round(declinationDeg * 2);
     const nextLonBucket = Math.floor(((((subsolarLonDeg + 180) % 360) + 360) % 360) / 10);
@@ -649,10 +942,18 @@ export function createMapController({ containerId, onPick, onUserInput }) {
     polarBucket = nextBucket;
     polarLonBucket = nextLonBucket;
     setPolarDeclination(polarBucket / 2, polarLonCenter(polarLonBucket));
+    diagnostics.polarUpdates += 1;
+    diagnostics.lastPolarUpdateAt = new Date().toISOString();
     try {
-      const spec = BASE_STYLES[baseStyle] || BASE_STYLES.satellite;
-      const src = map.getSource(SRC.imagery);
-      if (src && typeof src.setTiles === 'function') src.setTiles([polarUrl(spec.tiles)]);
+      const url = polarOverlayUrl(baseStyle);
+      for (const srcId of [SRC.polarNorth, SRC.polarSouth]) {
+        const src = map.getSource(srcId);
+        if (src && typeof src.setTiles === 'function') {
+          src.setTiles([url]);
+          diagnostics.polarSetTilesCalls += 1;
+        }
+      }
+      diagnostics.polarUrl = url;
     } catch { /* 样式尚未就绪 */ }
   };
 
@@ -763,16 +1064,58 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       map.triggerRepaint();
     },
 
-    /** 地名 / 国界 / 日月直射点图层开关。 */
+    /** 地名 / 国界 / 省界 / 地理赤道 / 太阳直射点 / 月球下点独立开关（只改 visibility）。 */
     setLayerPrefs(prefs = {}) {
-      Object.assign(layerPrefs, prefs);
+      if (prefs && typeof prefs === 'object') {
+        for (const key of Object.keys(layerPrefs)) {
+          if (typeof prefs[key] === 'boolean') layerPrefs[key] = prefs[key];
+        }
+      }
       applyLayerPrefs();
     },
     getLayerPrefs: () => ({ ...layerPrefs }),
 
-    /** 切换底图风格：'satellite' | 'dark' | 'terrain'。 */
+    /** 切换底图风格：'satellite' | 'dark' | 'terrain'。切换保留旧底图直到新底图加载完成。 */
     setBaseStyle(key) {
       applyBaseStyle(key);
+    },
+
+    /** 瓦片缓存 / source 状态诊断（供 E2E 与真实浏览器排查）。 */
+    getDiagnostics() {
+      const layers = {};
+      const sourceLoaded = {};
+      try {
+        for (const [key, spec] of Object.entries(BASE_STYLES)) {
+          layers[key] = map.getLayer(spec.layer) ? {
+            visibility: map.getLayoutProperty(spec.layer, 'visibility') || 'visible',
+            opacity: map.getPaintProperty(spec.layer, 'raster-opacity'),
+          } : null;
+        }
+        for (const id of Object.values(SRC)) {
+          if (map.getSource(id)) {
+            try { sourceLoaded[id] = map.isSourceLoaded(id); } catch { sourceLoaded[id] = null; }
+          }
+        }
+      } catch { /* 样式未就绪 */ }
+      let camera = null;
+      try { camera = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() }; } catch { /* 忽略 */ }
+      let loaded = false;
+      let styleLoaded = false;
+      try { loaded = map.loaded(); styleLoaded = map.isStyleLoaded(); } catch { /* 忽略 */ }
+      return {
+        ...diagnostics,
+        baseStyle,
+        polarBucket,
+        polarLonBucket,
+        baseUrls: Object.fromEntries(Object.entries(BASE_STYLES).map(([k, v]) => [k, v.tiles])),
+        layerPrefs: { ...layerPrefs },
+        layers,
+        sourceLoaded,
+        camera,
+        map: { loaded, styleLoaded, ready: mapReady(), contextLost: diagnostics.contextLostState },
+        errors: diagnostics.errors.slice(-10),
+        baseSwitchEvents: diagnostics.baseSwitchEvents.slice(-10),
+      };
     },
 
     getBaseStyle: () => baseStyle,
@@ -952,8 +1295,40 @@ export function createMapController({ containerId, onPick, onUserInput }) {
       map.setPadding(padding);
     },
 
+    /** 仅清地图瓦片内存缓存（“清全部缓存”用；清天气缓存不会调用这里）。 */
+    clearMapTileCache() {
+      try {
+        let cleared = 0;
+        // MapLibre 6.x 把瓦片缓存挂在 style.tileManagers（TileManager.clearTiles）。
+        const managers = map.style?.tileManagers;
+        if (managers) {
+          const list = typeof managers.values === 'function' ? Array.from(managers.values()) : Object.values(managers);
+          for (const manager of list) {
+            try { if (typeof manager?.clearTiles === 'function') { manager.clearTiles(); cleared += 1; } } catch { /* 单个 source 清理失败不影响其他 */ }
+          }
+        }
+        // 兼容旧版 MapLibre 的 sourceCaches 结构。
+        const sc = map.style?.sourceCaches || map.style?._sourceCaches;
+        if (sc) {
+          const list = typeof sc.values === 'function' ? Array.from(sc.values()) : Object.values(sc);
+          for (const cache of list) {
+            try { if (typeof cache?.clearTiles === 'function') { cache.clearTiles(); cleared += 1; } } catch { /* 单个 source 清理失败不影响其他 */ }
+          }
+        }
+        diagnostics.tileCacheClears = (diagnostics.tileCacheClears || 0) + 1;
+        diagnostics.lastTileCacheClearCount = cleared;
+        // clearTiles() 只清空缓存，不会自动把当前视口重新排进加载队列；显式更新一次 sources。
+        if (cleared > 0 && typeof map.style?._updateSources === 'function' && map._camera) {
+          map.style._updateSources(map._camera.projectedCamera, map._camera.context.worldCoordinateHelper);
+        }
+        map.triggerRepaint();
+      } catch { /* 忽略 */ }
+    },
+
     destroy() {
       if (nightPauseTimer) clearTimeout(nightPauseTimer);
+      if (nightEnsureTimer) clearTimeout(nightEnsureTimer);
+      if (baseSwitchTimer) clearTimeout(baseSwitchTimer);
       cancelZoomSequence();
       map.remove();
     },

@@ -5,11 +5,11 @@
  * 返回的 IANA 时区解析，夏令时切换日按真实的 23/25 小时计算。
  */
 
-import { solarEvents, solarPosition } from '../core/astro.js?v=202612170430';
+import { solarEvents, solarPosition } from '../core/astro.js?v=202612171437';
 import {
   addCalendarDays, calendarDayDiff, formatClock, formatDateLabel, zonedParts,
-} from '../core/siteTime.js?v=202612170430';
-import { deriveSite, fetchSiteBundle } from './weather.js?v=202612170430';
+} from '../core/siteTime.js?v=202612171437';
+import { deriveSite, fetchSiteBundle } from './weather.js?v=202612171437';
 
 export const SLOTS = [
   { key: 'todaySunrise', kind: 'sunrise', dayOffset: 0 },

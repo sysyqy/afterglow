@@ -103,11 +103,21 @@ export async function dumpFailure(outDir, name, page, diag) {
   fs.mkdirSync(outDir, { recursive: true });
   try { await page.screenshot({ path: path.join(outDir, `${name}.png`), fullPage: false }); } catch { /* 忽略 */ }
   try {
-    const info = await page.evaluate(() => ({
-      title: document.title, url: location.href,
-      surface: document.documentElement.dataset.surface,
-      panelText: document.querySelector('#panel')?.innerText?.slice(0, 1000),
-    }));
+    const info = await page.evaluate(() => {
+      let map = null;
+      try { map = window.__afterglow?.mapCtrl?.getDiagnostics?.() || null; } catch { /* 忽略 */ }
+      let star = null;
+      try { star = window.__afterglow?.starfield?.getDebugInfo?.() || null; } catch { /* 忽略 */ }
+      return {
+        title: document.title, url: location.href,
+        surface: document.documentElement.dataset.surface,
+        panelText: document.querySelector('#panel')?.innerText?.slice(0, 1500),
+        loadingText: document.querySelector('#place-name')?.textContent,
+        mapDiagnostics: map,
+        starfield: star,
+        storage: (() => { try { return { settings: localStorage.getItem('afterglow.settings.v1') }; } catch { return null; } })(),
+      };
+    });
     fs.writeFileSync(path.join(outDir, `${name}.json`), JSON.stringify({ diagnostic: diag, page: info }, null, 2));
   } catch { /* 忽略 */ }
 }
@@ -150,7 +160,21 @@ function localDateIn(timeZone) {
  * 可控外部服务 mock：天气/反查/矢量/栅格瓦片全部本地回放，测试不依赖外网。
  * 返回 stats 供断言请求发生与缓存刷新。
  */
-export async function installMockRoutes(page, { overrides = {} } = {}) {
+const tileMockedContexts = new WeakSet();
+export async function installMockRoutes(page, { overrides = {}, mockTiles = true } = {}) {
+  // MapLibre 在 Web Worker 中拉栅格瓦片，page.route 捕获不到 Worker 网络请求（会导致 E2E 实质依赖外网）。
+  // 统一在 context 层拦 raster 瓦片，保证 CI/本地离线确定性；需要模拟延迟的用例可传 mockTiles:false 自行接管。
+  const ctx = page.context();
+  if (mockTiles && !tileMockedContexts.has(ctx)) {
+    tileMockedContexts.add(ctx);
+    await ctx.route(/^https:\/\/(server\.arcgisonline\.com|basemaps\.cartocdn\.com|gibs\.earthdata\.nasa\.gov)\//, (route) => {
+      const u = route.request().url();
+      if (/server\.arcgisonline\.com|basemaps\.cartocdn\.com|gibs\.earthdata\.nasa\.gov/.test(u)) {
+        return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1X1 });
+      }
+      return route.continue();
+    });
+  }
   const siteRaw = fixture('forecast-site.json');
   const rayRaw = fixture('forecast-ray.json');
   const airRaw = fixture('air-quality.json');
@@ -161,6 +185,11 @@ export async function installMockRoutes(page, { overrides = {} } = {}) {
     const url = route.request().url();
     const urlObj = new URL(url);
     try {
+      // 测试专用覆写优先于内置 mock：允许延迟、失败、限流或按请求序号放行
+      if (overrides.handler) {
+        const done = await overrides.handler(route, url, stats);
+        if (done) return;
+      }
       if (urlObj.hostname === 'api.open-meteo.com' && urlObj.pathname === '/v1/forecast') {
         const latParam = urlObj.searchParams.get('latitude') || '';
         if (latParam.includes(',')) {
@@ -171,8 +200,12 @@ export async function installMockRoutes(page, { overrides = {} } = {}) {
           return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Array.from({ length: n }, () => item)) });
         }
         stats.forecast += 1;
-        const delta = dateShift('2026-12-17', localDateIn('Asia/Shanghai'));
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(shiftTimes(siteRaw, delta)) });
+        const tz = typeof overrides.siteTimezone === 'string' ? overrides.siteTimezone : 'Asia/Shanghai';
+        const delta = dateShift('2026-12-17', localDateIn(tz));
+        let siteBody = shiftTimes(siteRaw, delta);
+        if (typeof overrides.siteTimezone === 'string') siteBody.timezone = overrides.siteTimezone;
+        if (typeof overrides.siteUtcOffsetSeconds === 'number') siteBody.utc_offset_seconds = overrides.siteUtcOffsetSeconds;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(siteBody) });
       }
       if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
         stats.air += 1;
@@ -198,10 +231,13 @@ export async function installMockRoutes(page, { overrides = {} } = {}) {
       if (urlObj.hostname === 'api.bigdatacloud.net') {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ city: '越秀区' }) });
       }
-      if (urlObj.hostname === 'server.arcgisonline.com' || urlObj.hostname === 'basemaps.cartocdn.com') {
-        return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1X1 });
-      }
-      if (urlObj.hostname === 'gibs.earthdata.nasa.gov') {
+      const tileHost = urlObj.hostname === 'server.arcgisonline.com'
+        || urlObj.hostname === 'basemaps.cartocdn.com'
+        || urlObj.hostname === 'gibs.earthdata.nasa.gov';
+      if (tileHost) {
+        // mockTiles:false 时必须让栅格瓦片走真实网络（Service Worker 未接管时 page.route 仍会命中）；
+        // 若调用方自定义了 overrides.handler，则已在函数开头处理并返回。
+        if (!mockTiles) return route.continue();
         return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1X1 });
       }
       if (urlObj.hostname === 'tiles.openfreemap.org' && urlObj.pathname === '/planet') {
@@ -222,10 +258,6 @@ export async function installMockRoutes(page, { overrides = {} } = {}) {
       }
     } catch (err) {
       return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: String(err) }) });
-    }
-    if (overrides.handler) {
-      const done = await overrides.handler(route, url, stats);
-      if (done) return;
     }
     if (urlObj.hostname === '127.0.0.1' || urlObj.hostname === 'localhost') return route.continue();
     return route.abort();

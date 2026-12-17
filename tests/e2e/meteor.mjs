@@ -127,19 +127,31 @@ try {
     assert.ok(normal.nextInSec >= 54 && normal.nextInSec <= 121);
   });
 
-  await step('浅色主题：流星停止并清空；切回深色后重新排期', async () => {
+  await step('浅色主题：流星由独立开关控制，不再被主题强行关闭或重置排期', async () => {
+    const before = await debug();
     await page.evaluate(() => window.__afterglow.theme.setMode('light'));
     await page.waitForTimeout(400);
     const light = await debug();
     assert.equal(light.surface, 'light');
     assert.equal(light.enabled, true);
-    assert.equal(light.running, false);
+    assert.equal(light.running, true, '浅色下仍按独立开关低频运行');
     assert.equal(light.active, 0);
+    assert.ok(light.nextInSec >= 0 && light.nextInSec <= 121, `浅色剩余间隔 ${light.nextInSec}s`);
+    assert.equal(light.totalSpawned, before.totalSpawned, '切主题不应触发补播');
     assert.equal(await canvasAlpha(), 0);
+    // 浅色模式下关闭开关仍要立即停表清空
+    await page.evaluate(() => window.__afterglow.meteor.setEnabled(false));
+    await page.waitForTimeout(200);
+    const lightOff = await debug();
+    assert.equal(lightOff.running, false);
+    assert.equal(lightOff.active, 0);
+    assert.equal(lightOff.nextInSec, null);
+    await page.evaluate(() => window.__afterglow.meteor.setEnabled(true));
     await page.evaluate(() => window.__afterglow.theme.setMode('dark'));
     await page.waitForTimeout(450);
     const dark = await debug();
     assert.equal(dark.surface, 'dark');
+    assert.equal(dark.enabled, true);
     assert.equal(dark.running, true);
     assert.ok(dark.nextInSec >= 54 && dark.nextInSec <= 121);
   });

@@ -13,20 +13,20 @@
  * 若随后定位成功再无缝切换到「我的位置」。
  */
 
-import { solarPosition } from './core/astro.js?v=202612170430';
-import { createMapController } from './map/controller.js?v=202612170430';
-import { createStarfield } from './map/starfield.js?v=202612170430';
-import { createMeteors } from './map/meteor.js?v=202612170430';
-import { computeSlotsAsync } from './services/compute-client.js?v=202612170430';
-import { reverseGeocode, bindSearch, prefetchSite, takePrefetch, cleanPlaceName } from './services/geocoding.js?v=202612170430';
-import { createSatelliteLayer } from './services/satellite.js?v=202612170430';
-import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612170430';
-import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612170430';
-import { createTheme } from './state/theme.js?v=202612170430';
-import { createSettings } from './state/settings.js?v=202612170430';
-import { createFavorites } from './state/favorites.js?v=202612170430';
-import { createRenderer } from './ui/renderer.js?v=202612170430';
-import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612170430';
+import { solarPosition } from './core/astro.js?v=202612171437';
+import { createMapController } from './map/controller.js?v=202612171437';
+import { createStarfield } from './map/starfield.js?v=202612171437';
+import { createMeteors } from './map/meteor.js?v=202612171437';
+import { computeSlotsAsync } from './services/compute-client.js?v=202612171437';
+import { reverseGeocode, bindSearch, prefetchSite, takePrefetch, cleanPlaceName } from './services/geocoding.js?v=202612171437';
+import { createSatelliteLayer } from './services/satellite.js?v=202612171437';
+import { deriveAllSlots, fetchAllSlots } from './services/slots.js?v=202612171437';
+import { MODELS, clearCache as clearWeatherCache } from './services/weather.js?v=202612171437';
+import { createTheme } from './state/theme.js?v=202612171437';
+import { createSettings } from './state/settings.js?v=202612171437';
+import { createFavorites } from './state/favorites.js?v=202612171437';
+import { createRenderer } from './ui/renderer.js?v=202612171437';
+import { assembleViewModel, pickDefaultSlot } from './ui/viewmodel.js?v=202612171437';
 
 /** 定位超时（毫秒）。 */
 /** 定位硬超时：3 秒。超时立刻落到空态提示，绝不让用户卡在「正在定位」。 */
@@ -52,30 +52,42 @@ function main() {
     root,
     initialSkyMode: initialSky === 'dark' || initialSky === 'light' ? initialSky : 'sky',
     onSurfaceChange: (surface) => {
+      // 主题只影响界面表面色、地图大气环与读数取色；不重载地图 style/source/瓦片，也不重绘星空。
       if (mapCtrl) mapCtrl.setSurface(surface);
-      if (starfield?.redraw) starfield.redraw();
-      if (meteor) meteor.setSurface(surface);
-      if (mapCtrl) syncStarfield();
+      if (meteor) meteor.setSurface?.(surface);
       if (ui) ui.syncThemeSeg?.(theme.getSkyMode?.() ?? surface);
       try {
         document.querySelector('meta[name="theme-color"]')
-          ?.setAttribute('content', surface === 'dark' ? '#0D1422' : '#EBF2F9');
+          ?.setAttribute('content', surface === 'dark' ? '#171614' : '#FAF9F5');
       } catch { /* 忽略 */ }
     },
-    // 主题切换后地图、星空与剖面图都要重绘（它们按 CSS 变量取色）
+    // 仅面板剖面/色卡按 CSS 变量重取色；地图瓦片与星空渲染完全不受主题切换影响。
     onRedraw: () => {
-      if (mapCtrl) mapCtrl.redrawTiles();
-      if (starfield?.redraw) starfield.redraw();
       if (ui && typeof ui.redrawTheme === 'function') ui.redrawTheme();
+      if (ui) ui.updateLocalClock?.();
     },
   });
 
   // ---------------------------------------------------------------- 地图
   let pickSeq = 0;
   let pickCtrl = null;
+  function showMapStatus(text) {
+    const el = document.getElementById('map-state');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
   mapCtrl = createMapController({
     containerId: 'map',
     surface: theme.getSurface(),
+    onBaseStyleSettled: (styleKey, ok) => {
+      if (ok) {
+        showMapStatus('');
+        ui?.toast?.(`底图已切换：${{ satellite: '卫星写实', dark: '暗夜极简', terrain: '地形' }[styleKey] || styleKey}`);
+      } else {
+        ui?.toast?.('新底图加载超时，已保留原底图');
+      }
+    },
     onPick: async (lat, lon) => {
       // 反向地理编码解析真实城市名；请求带 AbortController + 序列号防旧响应覆盖
       const seq = ++pickSeq;
@@ -134,13 +146,13 @@ function main() {
       // 旧版点在已选中档位上会反转（浅色下点「浅色」→ 变深色），
       // 而滑块已经先移到被点的按钮上，导致控件显示"浅色已选"实际是深色
       // ——这正是真机反馈"选了浅色却是深色"的直接原因。
-      theme.switchWithTransition(btn, mode).then((selected) => {
-        settings.set('skyMode', selected || mode);
-        ui.syncThemeSeg(selected || mode);
-        const active = document.querySelector('#theme-seg .segmented-btn[aria-pressed="true"]');
-        if (active) ui.moveThemePill?.(active);
+      const selected = mode === 'light' || mode === 'dark' || mode === 'sky' ? mode : 'sky';
+      theme.switchWithTransition(btn, selected).then((applied) => {
+        // 唯一权威存储：settings.skyMode（不再写 afterglow.theme-mode）
+        settings.set('skyMode', applied || selected);
+        ui.syncThemeSeg(applied || selected);
+        ui.refreshSettings();
         mapCtrl.setSurface(theme.getSurface());
-        meteor?.setSurface(theme.getSurface());
       });
     },
     onLocate: () => locate(),
@@ -178,7 +190,32 @@ function main() {
     favorites,
     getSettings: () => settings.getAll(),
     getHome: () => settings.get('homeCity'),
+    getMoonInfo: () => {
+      try { return starfield?.getMoon ? starfield.getMoon() : null; } catch { return null; }
+    },
     onApplySettings: (patch) => applySettings(patch),
+    onResetLayers: () => {
+      settings.resetLayers();
+      const s = settings.getAll();
+      syncAllLayerSettings(s);
+      ui.refreshSettings();
+    },
+    onClearAllCaches: async () => {
+      clearWeatherCache();
+      mapCtrl?.clearMapTileCache?.();
+      try { sessionStorage.clear(); } catch { /* 忽略 */ }
+      if ('caches' in window) {
+        const keys = await caches.keys().catch(() => []);
+        await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      }
+      try {
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+        }
+      } catch { /* 忽略 */ }
+      ui.toast('已清空天气、地图瓦片与站点缓存');
+    },
     onSetHome: () => {
       if (!vm) { ui.toast('还没有选中的机位'); return; }
       settings.set('homeCity', { name: vm.name, lat: vm.latitude, lon: vm.longitude });
@@ -189,13 +226,15 @@ function main() {
       const home = settings.get('homeCity');
       if (home) loadSite({ lat: home.lat, lon: home.lon, name: home.name, zoom: 10 });
     },
-    onClearCache: () => {
-      clearWeatherCache();
-      try { sessionStorage.clear(); } catch { /* 忽略 */ }
-      if ('caches' in window) {
-        caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
+    onClearCache: (kind = 'weather') => {
+      if (kind === 'weather') {
+        // 只清天气数据缓存（内存 + afterglow.site-cache.v4），地图瓦片 / SW / 收藏 / 偏好保持不动
+        clearWeatherCache();
+        ui.toast('天气缓存已清除，地图瓦片与偏好保留');
+        return;
       }
-      ui.toast('缓存已清空');
+      clearWeatherCache();
+      mapCtrl?.clearMapTileCache?.();
     },
     onCopyLink: () => buildShareUrl(),
     onRefresh: () => refreshCurrent(),
@@ -235,14 +274,39 @@ function main() {
     enabled: settings.get('meteors') !== false,
     surface: theme.getSurface(),
   });
+  syncAllLayerSettings(settings.getAll());
 
-  /** 3D 模式（zoom < 9.6）显示深空、太阳、银河与流星；深空不随浅色/深色主题切换。 */
+  /** 把设置里的每个天空独立开关映射为星空调用的 layers，不重建地图与样式。 */
+  function syncAllLayerSettings(s = settings.getAll()) {
+    mapCtrl?.setLayerPrefs?.({
+      labels: s.showLabels !== false,
+      boundaries: s.showBoundaries !== false,
+      provinces: s.showProvinceBoundaries !== false,
+      geographicEquator: s.showGeographicEquator === true,
+      subsolarPoint: s.showSubsolarPoint === true,
+      sublunarPoint: s.showSublunarPoint === true,
+    });
+    starfield?.setLayers?.({
+      // 星空背景开关独立于太阳/月亮/参考线；关闭时只隐藏恒星点，深空底与其它开关继续各自生效
+      stars: s.showStarfield !== false,
+      milkyWay: s.showMilkyWay !== false,
+      celestialEquator: s.showCelestialEquator === true,
+      ecliptic: s.showEcliptic === true,
+      galacticPlane: s.showGalacticPlane === true,
+      sunBody: s.showSunBody !== false,
+      moonBody: s.showMoonBody !== false,
+    });
+    meteor?.setEnabled?.(s.meteors !== false);
+    const rootEl = document.getElementById('starfield');
+    if (rootEl) rootEl.dataset.stars = s.showStarfield === false ? 'off' : 'on';
+  }
+
+  /** 3D 模式（zoom < 9.6）显示当地天穹、太阳、月亮、银河与流星；各图层开关独立生效。 */
   let starfieldRaf = 0;
   function syncStarfieldNow() {
     const is3D = mapCtrl.zoom() < 9.6;
     starfield.setVisible(is3D);
     if (is3D) starfield.update();
-    meteor?.setSurface(theme.getSurface());
     meteor?.setVisible(is3D);
   }
   /** 地图一帧可能连续触发 move/zoom/rotate 多个事件，合并到 rAF 里只画一次，拖拽更顺。 */
@@ -401,13 +465,13 @@ function main() {
     }
   }
 
-  /** 应用设置项并联动到地图 / 主题 / 界面。 */
-  function applySettings(patch) {
-    settings.update(patch);
+  /** 应用设置项并联动到主题 / 地图图层 / 天空图层 / 界面。 */
+  function applySettings(patch = {}) {
+    if (patch && Object.keys(patch).length) settings.update(patch);
     const s = settings.getAll();
     if ('skyMode' in patch) {
       theme.setSkyMode(s.skyMode);
-      ui.syncThemeSeg(theme.getMode());
+      ui.syncThemeSeg(theme.getSkyMode?.() ?? s.skyMode);
       const active = document.querySelector('#theme-seg .segmented-btn[aria-pressed="true"]');
       if (active) ui.moveThemePill?.(active);
       mapCtrl.setSurface(theme.getSurface());
@@ -417,14 +481,8 @@ function main() {
       mapCtrl.setQuality(s.quality);
       starfield.setQuality?.(s.quality);
     }
-    if ('showLabels' in patch || 'showBoundaries' in patch || 'showCelestial' in patch) {
-      mapCtrl.setLayerPrefs({
-        labels: s.showLabels,
-        boundaries: s.showBoundaries,
-        celestial: s.showCelestial,
-      });
-    }
-    if ('meteors' in patch) meteor?.setEnabled(s.meteors !== false);
+    // 所有图层开关只改 visibility / 着色 uniform（或 canvas 开关），不重建 style/source，不重载全球瓦片
+    syncAllLayerSettings(s);
     if ('timeFormat' in patch && vm) ui.render(vm, slotKey);
     ui.refreshSettings();
   }
@@ -441,8 +499,9 @@ function main() {
    */
   /** 面板刷新按钮：保留当前画面与结论，只重新拉取数据；失败时保留旧结果并提示。 */
   function refreshCurrent() {
-    if (!lastSite || !vm) return;
-    loadSite({ ...lastSite, soft: true, force: true });
+    if (!lastSite) return;
+    // 失败后没有 vm 也允许点“重新加载”；有 vm 时静默刷新并保留旧结果
+    loadSite({ ...lastSite, soft: Boolean(vm), force: true });
   }
 
   async function loadSite({ lat, lon, name: rawName, zoom, skipFly = false, noPan = false, force = false, soft = false }) {
@@ -458,7 +517,7 @@ function main() {
     if (soft) {
       ui.setRefreshBusy?.(true);
     } else {
-      ui.renderLoading(name);
+      ui.renderLoading(name, `${lat.toFixed(2)}°, ${lon.toFixed(2)}° · 正在加载天气与光路`);
       mapCtrl.setPoint(lat, lon, undefined, name);
       // 只在用户主动点选/搜索/收藏时飞一次，带上面板右侧留白；
       // 开局定位（skipFly）与带坐标直达（skipFly）已由启动流程摆好镜头，不再重复飞。
@@ -870,11 +929,7 @@ function main() {
   // 应用持久化设置：底图风格 / 画质档位
   mapCtrl.setBaseStyle(settings.get('baseStyle'));
   mapCtrl.setQuality(settings.get('quality'));
-  mapCtrl.setLayerPrefs({
-    labels: settings.get('showLabels'),
-    boundaries: settings.get('showBoundaries'),
-    celestial: settings.get('showCelestial'),
-  });
+  syncAllLayerSettings(settings.getAll());
   starfield.setQuality?.(settings.get('quality'));
   theme.refresh();
   // 每 60 秒检查一次所选地点的太阳高度角，跨档才更新色调。
@@ -955,6 +1010,19 @@ function main() {
   });
   // 启动时初始化一次（面板可见）
   document.documentElement.style.setProperty('--panel-inset', `${mapCtrl.panelInset()}px`);
+
+  // 左上角品牌按钮：同页返回（不整页重载，避免左上控件闪白）；有常驻城市则回常驻，否则回全球视角
+  document.getElementById('brand-home')?.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    const homeCity = settings.get('homeCity');
+    if (homeCity) loadSite({ lat: homeCity.lat, lon: homeCity.lon, name: homeCity.name, zoom: globeBootZoom(), skipFly: true });
+    const m = mapCtrl.map;
+    if (m && typeof m.easeTo === 'function') {
+      m.easeTo({ center: [homeCity?.lon ?? 105, homeCity?.lat ?? 20], zoom: globeBootZoom(), bearing: 0, pitch: 0, duration: 240 });
+    }
+    ui.toast(homeCity ? `回到常驻城市：${homeCity.name}` : '已回到全球视角');
+  });
 
   // 暴露给测试脚本（渲染序号 + 状态）
   window.__afterglow = {

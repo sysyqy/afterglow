@@ -34,7 +34,7 @@ try {
   await page.waitForFunction(() => !!window.__afterglow?.mapCtrl?.map && window.__afterglow.mapCtrl.map.loaded?.(), null, { timeout: 45000 });
   await page.waitForTimeout(1200);
 
-  await step('单一影像底图源：仅 Esri 瓦片协议，无旧 Blue Marble / canvas 极冠', async () => {
+  await step('V5 瓦片源拆分：三套稳定全球底图 + 本地兜底 + 独立南北极 overlay', async () => {
     const info = await page.evaluate(() => {
       const m = window.__afterglow.mapCtrl.map;
       const st = m.getStyle();
@@ -42,21 +42,34 @@ try {
       return {
         rasterSources,
         sources: Object.keys(st.sources),
-        layers: st.layers.map((l) => ({ id: l.id, type: l.type, source: l.source, sourceLayer: l['source-layer'], minzoom: l.minzoom, layout: l.layout || null })),
+        layers: st.layers.map((l) => ({ id: l.id, type: l.type, source: l.source, visibility: l.layout?.visibility || 'visible' })),
         polarDom: !!document.querySelector('.polar-cap-overlay, #polar-cap-overlay, canvas.polar'),
-        imageryTiles: m.getSource('satellite-imagery')?.tiles,
+        diag: window.__afterglow.mapCtrl.getDiagnostics(),
       };
     });
-    assert.equal(info.rasterSources.length, 1);
-    assert.equal(info.rasterSources[0].id, 'satellite-imagery');
-    assert.match(info.rasterSources[0].tiles[0], /^agpolar-sat:\/\/tile\/\{z\}\/\{x\}\/\{y\}(\?d=-?\d+&l=\d+)?$/);
+    const byId = Object.fromEntries(info.rasterSources.map((r) => [r.id, r]));
+    for (const id of ['earth-fallback', 'satellite-imagery', 'base-dark-source', 'base-terrain-source', 'polar-overlay-north-source', 'polar-overlay-south-source']) {
+      assert.ok(byId[id], `缺少 raster source: ${id}`);
+    }
+    // 普通全球底图 URL 必须稳定：不得带太阳参数/时间戳 query
+    for (const id of ['satellite-imagery', 'base-dark-source', 'base-terrain-source']) {
+      const u = byId[id].tiles[0];
+      assert.match(u, /^https:\/\/server\.arcgisonline\.com\//);
+      assert.ok(!/[?&](d|l|t|ts|time)=/.test(u), `${id} 全球底图 URL 含动态参数: ${u}`);
+    }
+    assert.match(byId['earth-fallback'].tiles[0], /^aglocal-earth:\/\/tile\/\{z\}\/\{x\}\/\{y\}$/);
+    for (const id of ['polar-overlay-north-source', 'polar-overlay-south-source']) {
+      assert.match(byId[id].tiles[0], /^agpolar-sat:\/\/overlay\/\{z\}\/\{x\}\/\{y\}\?d=-?\d+&l=\d+$/);
+    }
     assert.ok(!info.sources.some((s) => /globe|marble|polar-cap/i.test(s)));
-    assert.ok(!info.imageryTiles?.[0]?.includes('gibs.earthdata.nasa.gov'));
     assert.equal(info.polarDom, false);
-    const imageryLayer = info.layers.find((l) => l.id === 'satellite-imagery');
-    assert.equal(imageryLayer.type, 'raster');
-    assert.equal(imageryLayer.minzoom, 0);
+    const layerMap = Object.fromEntries(info.layers.map((l) => [l.id, l]));
+    assert.equal(layerMap['earth-fallback'].type, 'raster');
+    assert.equal(layerMap['satellite-imagery'].type, 'raster');
+    assert.equal(layerMap['base-dark'].visibility, 'none');
+    assert.equal(layerMap['base-terrain'].visibility, 'none');
     assert.ok(!/globe-imagery/.test(info.layers.map((l) => l.id).join(',')));
+    assert.equal(info.diag.globalBaseSetTilesCalls, 0);
   });
 
   await step('行政边界单源：国界/省界同用 openmaptiles boundary source-layer', async () => {
@@ -76,19 +89,33 @@ try {
     assert.deepEqual(info.boundaryLayers.map((l) => l.id), ['boundary-country', 'boundary-province']);
   });
 
-  await step('底图风格切换：三套底图均走各自的极边瓦片协议', async () => {
+  await step('底图风格切换：只切图层可见性与极区 overlay，全球底图 source URL 恒定', async () => {
+    const before = await page.evaluate(() => window.__afterglow.mapCtrl.map.getStyle().sources);
     for (const kind of ['dark', 'terrain', 'satellite']) {
-      const tiles = await page.evaluate((k) => {
+      const res = await page.evaluate(async (k) => {
         const mc = window.__afterglow.mapCtrl;
         mc.setBaseStyle(k);
+        await new Promise((r) => setTimeout(r, 650));
         const m = mc.map;
-        return { base: mc.getBaseStyle(), tiles: m.getSource('satellite-imagery')?.tiles?.[0], visible: m.getLayoutProperty('satellite-imagery', 'visibility') };
+        const st = m.getStyle();
+        return {
+          base: mc.getBaseStyle(),
+          sources: st.sources,
+          visibility: Object.fromEntries(['satellite-imagery', 'base-dark', 'base-terrain'].map((id) => [id, m.getLayoutProperty(id, 'visibility') || 'visible'])),
+          polarNorth: m.getSource('polar-overlay-north-source')?.tiles?.[0],
+          diag: mc.getDiagnostics(),
+        };
       }, kind);
-      assert.equal(tiles.base, kind);
-      assert.match(tiles.tiles, new RegExp(`^agpolar-${kind === 'satellite' ? 'sat' : kind}://tile/\\{z\\}/\\{x\\}/\\{y\\}(\\?d=-?\\d+&l=\\d+)?$`));
-      assert.ok(!tiles.visible || tiles.visible === 'visible');
+      assert.equal(res.base, kind);
+      for (const id of ['satellite-imagery', 'base-dark-source', 'base-terrain-source', 'earth-fallback']) {
+        assert.deepEqual(res.sources[id].tiles, before[id].tiles, `${kind} 切换后全球底图 tiles 变化: ${id}`);
+      }
+      const short = kind === 'satellite' ? 'sat' : kind;
+      assert.match(res.polarNorth, new RegExp(`^agpolar-${short}://overlay/\\{z\\}/\\{x\\}/\\{y\\}\\?d=-?\\d+&l=\\d+$`));
+      const activeLayer = kind === 'satellite' ? 'satellite-imagery' : `base-${kind}`;
+      assert.equal(res.visibility[activeLayer], 'visible');
+      assert.equal(res.diag.globalBaseSetTilesCalls, 0);
     }
-    await page.evaluate(() => window.__afterglow.mapCtrl.setBaseStyle('satellite'));
   });
 
   await step('缩放阈值前后无底图切换：4.34→4.36 影像层与瓦片源保持不变', async () => {

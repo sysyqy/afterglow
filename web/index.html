@@ -1,10 +1,36 @@
 <!doctype html>
-<html lang="zh-CN" data-surface="light" data-sky="day">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
-  <meta name="theme-color" content="#EBF2F9">
+  <meta name="theme-color" content="#FAF9F5">
   <meta name="color-scheme" content="light dark">
+  <script>
+    /* V5 首屏主题预绘制：在样式与页面首次绘制前恢复唯一持久化来源 afterglow.settings.v1.skyMode */
+    (function () {
+      try {
+        var mode = 'sky';
+        var raw = null;
+        try { raw = JSON.parse(localStorage.getItem('afterglow.settings.v1') || 'null'); } catch (e) {}
+        if (raw && (raw.skyMode === 'light' || raw.skyMode === 'dark' || raw.skyMode === 'sky')) {
+          mode = raw.skyMode;
+        } else {
+          var legacy = localStorage.getItem('afterglow.theme-mode');
+          if (legacy === 'light' || legacy === 'dark') mode = legacy;
+        }
+        var dark = mode === 'dark' || (mode === 'sky' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var surface = dark ? 'dark' : 'light';
+        var html = document.documentElement;
+        html.setAttribute('data-surface', surface);
+        html.setAttribute('data-sky-mode', mode);
+        html.style.colorScheme = surface;
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute('content', surface === 'dark' ? '#171614' : '#FAF9F5');
+      } catch (e) {
+        document.documentElement.setAttribute('data-surface', 'light');
+      }
+    })();
+  </script>
   <meta name="description" content="Afterglow 是全球霞光观赏预报：查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地时区给出观赏指数、最佳时间和天气依据。免费、无需登录。">
   <meta name="keywords" content="霞光预报,朝霞预报,晚霞预报,全球霞光观赏预报,日出日落,观赏指数,摄影天气,卫星云图,云层遮挡,afterglow">
   <meta name="author" content="Afterglow">
@@ -34,24 +60,25 @@
   <meta name="apple-mobile-web-app-title" content="Afterglow 霞光预报">
   <meta name="application-name" content="Afterglow 霞光预报">
 
-  <link rel="manifest" href="manifest.webmanifest?v=202612170430">
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612170430">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612170430">
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612170430">
+  <link rel="manifest" href="manifest.webmanifest?v=202612171437">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=202612171437">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=202612171437">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=202612171437">
 
-  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612170430">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css?v=202612171437">
 
   <link rel="preconnect" href="https://api.open-meteo.com" crossorigin>
   <link rel="preconnect" href="https://gibs.earthdata.nasa.gov" crossorigin>
-  <link rel="stylesheet" href="css/tokens.css?v=202612170430">
-  <link rel="stylesheet" href="css/tint.css?v=202612170430">
-  <link rel="stylesheet" href="css/layout.css?v=202612170430">
-  <link rel="stylesheet" href="css/components.css?v=202612170430">
-  <link rel="stylesheet" href="css/motion.css?v=202612170430">
-  <link rel="stylesheet" href="css/upgrade.css?v=202612170430">
-  <link rel="stylesheet" href="css/redesign.css?v=202612170430">
-  <link rel="stylesheet" href="css/v6.css?v=202612170430">
-  <link rel="stylesheet" href="css/system.css?v=202612170430">
+  <link rel="stylesheet" href="css/tokens.css?v=202612171437">
+  <link rel="stylesheet" href="css/tint.css?v=202612171437">
+  <link rel="stylesheet" href="css/layout.css?v=202612171437">
+  <link rel="stylesheet" href="css/components.css?v=202612171437">
+  <link rel="stylesheet" href="css/motion.css?v=202612171437">
+  <link rel="stylesheet" href="css/upgrade.css?v=202612171437">
+  <link rel="stylesheet" href="css/redesign.css?v=202612171437">
+  <link rel="stylesheet" href="css/v6.css?v=202612171437">
+  <link rel="stylesheet" href="css/system.css?v=202612171437">
+  <link rel="stylesheet" href="css/v5.css?v=202612171437">
 
   <style>
     /* MapLibre 控件位置：右下角，与左上角搜索框零重叠 */
@@ -89,7 +116,8 @@
   <canvas id="meteor-layer" aria-hidden="true"></canvas>
 
   <!-- 地图：MapLibre 单引擎，滚轮缩放自然在 3D 地球与 2D 平面间过渡 -->
-  <div id="map" role="application" aria-label="交互地图，点击任意位置查看该机位的朝霞与晚霞观赏条件"></div>
+  <div id="map-state" class="map-state" role="status" aria-live="polite" hidden></div>
+    <div id="map" role="application" aria-label="交互地图，点击任意位置查看该机位的朝霞与晚霞观赏条件"></div>
 
   <!-- 左下角版权信息：按钮位置固定，面板绝对定位淡入，折叠不产生任何布局位移 -->
   <div id="map-attrib" class="map-attrib">
@@ -107,7 +135,7 @@
 
   <!-- 左上角：微气候胶囊 + 搜索 -->
   <div class="hud-top-left">
-    <a class="brand-bar" href="./index.html?v=202612170430" aria-label="Afterglow 全球霞光观赏预报首页">
+    <a class="brand-bar" id="brand-home" href="./" aria-label="Afterglow 全球霞光观赏预报首页">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
           <path d="M4 17a8 8 0 0 1 16 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -181,7 +209,7 @@
   </div>
 
   <!-- 信息面板（桌面右侧悬浮 / 移动底部抽屉） -->
-  <aside id="panel" class="panel glass" aria-label="霞光预报详情">
+  <aside id="panel" class="panel surface-panel" aria-label="霞光预报详情">
     <div id="drawer-handle" class="drawer-handle" role="slider" tabindex="0"
          aria-label="面板高度，三档：收起、半屏、全屏" aria-orientation="vertical"
          aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-valuetext="面板半屏"
@@ -190,8 +218,9 @@
     <div id="panel-scroll" class="panel-scroll">
       <header class="place-head">
         <div>
-          <h1 id="place-name" class="place-name">正在定位…</h1>
+          <h1 id="place-name" class="place-name">正在加载…</h1>
           <p id="place-meta" class="place-meta tnum"></p>
+          <p id="place-clock" class="place-clock tnum" aria-live="off"></p>
         </div>
         <span id="place-updated" class="place-updated tnum"></span>
         <button id="btn-refresh" class="icon-btn" type="button"
@@ -235,32 +264,27 @@
             元素保留（display:none）供 renderEmpty 写 textContent，不报错。 -->
         <h2 id="empty-title" class="empty-state-title" hidden></h2>
         <p id="empty-hint" class="empty-state-hint">点击地球任意位置，或在上方搜索地点查看朝晚霞</p>
+        <button id="btn-empty-retry" class="btn btn-primary empty-retry" type="button" hidden>重新加载</button>
       </div>
 
-      <!-- 内容区 -->
+      <!-- 内容区：结论与人话优先，高级技术详情默认折叠 -->
       <div id="panel-content" hidden>
-        <section class="section">
+        <section class="section section-verdict">
           <div id="verdict" class="verdict"></div>
           <ul id="diagnosis" class="diagnosis"></ul>
         </section>
 
-        <section class="section">
+        <section class="section section-slots">
           <h2 class="section-title">四个时段</h2>
           <div id="slots" class="slots" role="tablist" aria-label="预报时段"></div>
         </section>
 
-        <section class="section">
+        <section class="section section-weather">
           <div class="section-heading">
-            <h2 class="section-title">数据与依据</h2>
-            <span id="models-online" class="models-online" aria-live="polite">主数据源 · ECMWF</span>
+            <h2 class="section-title">天气速览</h2>
+            <span id="sky-facts" class="sky-facts"></span>
           </div>
-          <p class="section-note">主数据源为 ECMWF IFS 025（0.25°）；只有主源超时、限流或缺字段时才整包切换备用 GFS 并标注，不混用两个源。</p>
-          <div id="models" class="models"></div>
-        </section>
-
-        <section class="section">
-          <h2 class="section-title">晨昏时间轴</h2>
-          <div id="timeline" class="timeline"></div>
+          <div id="weather-overview" class="weather-overview" aria-label="当前天气速览"></div>
         </section>
 
         <section class="section" id="favorites-section">
@@ -268,34 +292,53 @@
           <div id="favorites" class="favorites"></div>
         </section>
 
-        <section class="section">
-          <h2 class="section-title">400 km 光路剖面</h2>
-          <p class="section-note">悬浮、点按或左右拖动，查看 0–400 km 每一公里处的云量、高度与光路衰减。</p>
-          <div class="profile">
-            <canvas id="profile-canvas" class="profile-canvas"
-                    aria-label="400 公里垂直大气光路剖面图"></canvas>
-            <div id="profile-tip" class="profile-tip glass-raised" hidden></div>
-            <div class="profile-legend">
-              <span class="profile-legend-item">
-                <span class="profile-legend-swatch" style="background:rgba(142,138,128,.6)"></span>低云
-              </span>
-              <span class="profile-legend-item">
-                <span class="profile-legend-swatch" style="background:rgba(168,160,146,.6)"></span>中云
-              </span>
-              <span class="profile-legend-item">
-                <span class="profile-legend-swatch" style="background:rgba(196,188,172,.6)"></span>高云
-              </span>
-              <span class="profile-legend-item">
-                <span class="profile-legend-swatch" style="background:var(--accent)"></span>阳光切线
-              </span>
-            </div>
-          </div>
-        </section>
+        <details id="advanced-details" class="advanced-details">
+          <summary class="advanced-summary">高级详情与数据依据</summary>
+          <div class="advanced-body">
+            <section class="section">
+              <div class="section-heading">
+                <h2 class="section-title">数据与依据</h2>
+                <span id="models-online" class="models-online" aria-live="polite">主数据源 · ECMWF</span>
+              </div>
+              <p class="section-note">主数据源为 ECMWF IFS 025（0.25°）；只有主源超时、限流或缺字段时才整包切换备用 GFS 并标注，不混用两个源。观赏指数是 0–100 的启发式评分，不是概率。</p>
+              <div id="models" class="models"></div>
+            </section>
 
-        <section class="section">
-          <h2 class="section-title">预报色卡</h2>
-          <div id="swatches" class="swatches"></div>
-        </section>
+            <section class="section">
+              <h2 class="section-title">晨昏时间轴</h2>
+              <div id="timeline" class="timeline"></div>
+            </section>
+
+            <section class="section">
+              <h2 class="section-title">400 km 光路剖面</h2>
+              <p class="section-note">悬浮、点按或左右拖动，查看 0–400 km 每一公里处的云量、高度与光路衰减。</p>
+              <div class="profile">
+                <canvas id="profile-canvas" class="profile-canvas"
+                        aria-label="400 公里垂直大气光路剖面图"></canvas>
+                <div id="profile-tip" class="profile-tip" hidden></div>
+                <div class="profile-legend">
+                  <span class="profile-legend-item">
+                    <span class="profile-legend-swatch" style="background:rgba(142,138,128,.6)"></span>低云
+                  </span>
+                  <span class="profile-legend-item">
+                    <span class="profile-legend-swatch" style="background:rgba(168,160,146,.6)"></span>中云
+                  </span>
+                  <span class="profile-legend-item">
+                    <span class="profile-legend-swatch" style="background:rgba(196,188,172,.6)"></span>高云
+                  </span>
+                  <span class="profile-legend-item">
+                    <span class="profile-legend-swatch" style="background:var(--accent)"></span>阳光切线
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section class="section">
+              <h2 class="section-title">预报色卡</h2>
+              <div id="swatches" class="swatches"></div>
+            </section>
+          </div>
+        </details>
 
         <p id="status" class="status-line" aria-live="polite"></p>
       </div>
@@ -323,7 +366,7 @@
 
   <!-- 设置中心抽屉 -->
   <div id="settings-overlay" class="sheet-overlay" hidden></div>
-  <aside id="settings-drawer" class="settings-drawer glass-raised" role="dialog"
+  <aside id="settings-drawer" class="settings-drawer surface-panel" role="dialog"
          aria-modal="true" aria-label="设置中心" aria-hidden="true" hidden>
     <header class="sheet-head">
       <h2>设置中心</h2>
@@ -334,7 +377,7 @@
 
   <!-- 导出工坊 -->
   <div id="workshop-overlay" class="modal-overlay" hidden></div>
-  <section id="workshop" class="workshop glass-raised" role="dialog" aria-modal="true"
+  <section id="workshop" class="workshop surface-panel" role="dialog" aria-modal="true"
            aria-label="导出工坊" aria-hidden="true" hidden>
     <header class="sheet-head">
       <h2>导出工坊</h2>
@@ -365,7 +408,7 @@
     </div>
   </section>
 
-  <div id="toast" class="toast glass-raised" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast surface-toast" role="status" aria-live="polite"></div>
 
   <script type="application/ld+json">
   {
@@ -384,7 +427,7 @@
   }
   </script>
   <noscript><div style="position:fixed;inset:0;z-index:99;padding:24px;background:#10151f;color:#fff;font:16px/1.7 system-ui,sans-serif"><h1>Afterglow 全球霞光观赏预报</h1><p>查看全球地点日出与日落时段的朝霞、晚霞观赏条件，了解更值得留意的日期、当地时间和天气依据。请启用 JavaScript 和 WebGL 使用交互地图。</p></div></noscript>
-  <script src="js/boot-guard.js?v=202612170430"></script>
-  <script type="module" src="js/main.js?v=202612170430"></script>
+  <script src="js/boot-guard.js?v=202612171437"></script>
+  <script type="module" src="js/main.js?v=202612171437"></script>
 </body>
 </html>

@@ -37,7 +37,7 @@ export const CONFIDENCE_MEDIUM_MAX = 28.0;
 
 /** 万里无云时火烧云得分上限。严格低于 20。
  *  单一来源（B6）：从 raymarch.js 导入，不再重复定义。 */
-import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612170430';
+import { CLEAR_SKY_SCORE_CAP } from './raymarch.js?v=202612171437';
 export { CLEAR_SKY_SCORE_CAP };
 
 /** 地形遮挡仰角超过此值必须输出诊断文案。 */
@@ -181,11 +181,11 @@ function verdict(score, confidence, isClear, blocked) {
     return '一般，顺路可以看，专程跑要斟酌';
   }
   if (score >= 20) {
-    if (blocked) return '红光被挡了大半，别专程跑，顺路看一眼就行';
-    return '希望不大，只有很窄的窗口';
+    if (blocked) return '红光被挡了大半，不建议专程跑，顺路看一眼就行';
+    return '机会不大，只有很窄的窗口';
   }
-  if (confidence === 'low') return '按模型数据看希望很小，别白跑';
-  return '希望很小，不建议专程出门';
+  if (confidence === 'low') return '按模型数据看机会很小，不建议专程跑';
+  return '条件很差，不建议专程前往';
 }
 
 function fmt0(v) {
@@ -500,9 +500,9 @@ function verdictSingle(score, confidence, isClear, blocked) {
     return blocked ? '云层挡了一部分，有缝隙可以碰碰运气' : '一般，顺路可以看，专程跑要斟酌';
   }
   if (score >= 20) {
-    return blocked ? '红光被挡了大半，别专程跑，顺路看一眼就行' : '希望不大，只有很窄的窗口';
+    return blocked ? '红光被挡了大半，不建议专程跑，顺路看一眼就行' : '机会不大，只有很窄的窗口';
   }
-  return '希望很小，不建议专程出门';
+  return '条件很差，不建议专程前往';
 }
 
 /**

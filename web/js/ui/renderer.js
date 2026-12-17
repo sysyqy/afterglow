@@ -5,17 +5,17 @@
  * Phase 3 换视觉时只改这个文件和 CSS，不动引擎与数据层。
  */
 
-import { MODE_LABELS } from '../state/theme.js?v=202612170430';
+import { MODE_LABELS } from '../state/theme.js?v=202612171437';
 import {
-  BASE_STYLES, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
-} from '../state/settings.js?v=202612170430';
-import { solarPosition } from '../core/astro.js?v=202612170430';
-import { createProfileCanvas } from './profile-canvas.js?v=202612170430';
+  BASE_STYLES, LAYER_DEFS, QUALITY_LABELS, SKY_MODES, formatClock, formatClockRange, formatTemp, formatWind,
+} from '../state/settings.js?v=202612171437';
+import { solarPosition } from '../core/astro.js?v=202612171437';
+import { createProfileCanvas } from './profile-canvas.js?v=202612171437';
 import {
   DEFAULT_AUTHOR, TEMPLATES, buildExportJson, buildPlainText, downloadBlob, renderPoster, renderPosterBlob,
-} from './poster-export.js?v=202612170430';
-import { SLOTS } from './viewmodel.js?v=202612170430';
-import { formatClock as formatZoneClock } from '../core/siteTime.js?v=202612170430';
+} from './poster-export.js?v=202612171437';
+import { SLOTS } from './viewmodel.js?v=202612171437';
+import { formatClock as formatZoneClock } from '../core/siteTime.js?v=202612171437';
 
 const $ = (id) => document.getElementById(id);
 
@@ -70,7 +70,8 @@ const CONFIDENCE_TEXT = {
 export function createRenderer({
   onSlotPick, onThemeSwitch, onLocate, onSatelliteToggle, onSearchPick, onRetry,
   onTimeScrub, onScrubEnd, onFavoriteToggle, onFavoritePick, onFavoriteRemove,
-  onApplySettings, onClearCache, onSetHome, onUseHome, getHome, getSettings,
+  onApplySettings, onClearCache, onClearAllCaches, onResetLayers, onSetHome, onUseHome,
+  getHome, getSettings, getMoonInfo,
   favorites, onCopyLink, onRefresh,
 }) {
   const els = {
@@ -79,6 +80,10 @@ export function createRenderer({
     placeName: $('place-name'),
     placeMeta: $('place-meta'),
     placeUpdated: $('place-updated'),
+    placeClock: $('place-clock'),
+    weatherOverview: $('weather-overview'),
+    skyFacts: $('sky-facts'),
+    advancedDetails: $('advanced-details'),
     btnRefresh: $('btn-refresh'),
     verdict: $('verdict'),
     slots: $('slots'),
@@ -108,6 +113,7 @@ export function createRenderer({
     settingsDrawer: $('settings-drawer'),
     settingsOverlay: $('settings-overlay'),
     settingsBody: $('settings-body'),
+    emptyRetry: $('btn-empty-retry'),
     btnSettingsClose: $('btn-settings-close'),
     workshop: $('workshop'),
     workshopOverlay: $('workshop-overlay'),
@@ -177,44 +183,76 @@ export function createRenderer({
     if (nameEl) nameEl.textContent = title;
     const metaEl = $('place-meta');
     if (metaEl) metaEl.textContent = '';
+    if (els.emptyRetry) {
+      const retryable = typeof onRefresh === 'function' && title.includes('没取到');
+      els.emptyRetry.hidden = !retryable;
+    }
     // #18：空态时旧城市的气候胶囊和更新时间还留着，会显示上一个城市的湿度/能见度
     if (els.climate) { els.climate.innerHTML = ''; els.climate.hidden = true; }
     if (els.placeUpdated) { els.placeUpdated.textContent = ''; els.placeUpdated.hidden = true; }
     setStatus('');
   }
 
-  // ---------------------------------------------------------------- 微气候胶囊
-  function renderClimate(vm) {
+  // ---------------------------------------------------------------- 微气候与天气速览
+  function climateItems(vm) {
     const c = vm.climate || {};
     const s = getSettings ? getSettings() : {};
-    const items = [];
-    if (c.temperatureC != null) {
-      items.push(`<span class="climate-item"><strong class="tnum">${formatTemp(c.temperatureC, s.tempUnit)}</strong></span>`);
-    }
-    // 数据层字段名已改：weatherText（不再是 weatherCode）、
-    // visibilityKm / gfsVisibilityM（不再是 visibilityM）。
-    if (c.weatherText) {
-      items.push(`<span class="climate-item">${esc(c.weatherText)}</span>`);
-    } else if (c.weatherCode != null) {
-      items.push(`<span class="climate-item">${esc(weatherText(c.weatherCode))}</span>`);
-    }
     const visKm = c.visibilityKm != null ? c.visibilityKm
       : (c.gfsVisibilityM != null ? c.gfsVisibilityM / 1000 : (c.visibilityM != null ? c.visibilityM / 1000 : null));
-    if (visKm != null) {
-      items.push(`<span class="climate-item">能见度 <strong class="tnum">${visKm.toFixed(0)}</strong> km</span>`);
+    const lv = c.aqi != null ? aqiLevel(c.aqi) : null;
+    const wmo = c.weatherText || (c.weatherCode != null ? weatherText(c.weatherCode) : null);
+    return [
+      { key: 'temp', label: '气温', value: c.temperatureC != null ? formatTemp(c.temperatureC, s.tempUnit) : null },
+      { key: 'weather', label: '天气', value: wmo || null },
+      { key: 'wind', label: '风速', value: c.windSpeedMs != null ? formatWind(c.windSpeedMs, s.speedUnit) : null },
+      { key: 'humidity', label: '湿度', value: c.humidity != null ? `${c.humidity.toFixed(0)}%` : null },
+      { key: 'visibility', label: '能见度', value: visKm != null ? `${visKm.toFixed(0)} km` : null },
+      { key: 'aqi', label: 'AQI', value: c.aqi != null ? `${c.aqi.toFixed(0)}${lv ? ' ' + lv.text : ''}` : null },
+    ];
+  }
+
+  function renderClimate(vm) {
+    const items = climateItems(vm);
+    // 左上角单行微气候胶囊（保持原 HUD 入口）
+    if (els.climate) {
+      const compact = [
+        ['temp', null], ['weather', null], ['visibility', '能见度'], ['wind', '风'], ['humidity', '湿度'], ['aqi', 'AQI'],
+      ].map(([key, prefix]) => {
+        const it = items.find((x) => x.key === key);
+        if (!it || !it.value) return '';
+        return `<span class="climate-item">${prefix ? prefix + ' ' : ''}<strong class="tnum">${esc(it.value)}</strong></span>`;
+      }).filter(Boolean).join('<span class="climate-sep"></span>');
+      els.climate.innerHTML = compact;
+      els.climate.hidden = !compact;
     }
-    if (c.windSpeedMs != null) {
-      items.push(`<span class="climate-item">风 <strong class="tnum">${formatWind(c.windSpeedMs, s.speedUnit)}</strong></span>`);
+    // 右侧面板：结构化天气速览，缺失明确显示「暂无」
+    if (els.weatherOverview) {
+      els.weatherOverview.innerHTML = items.map((it) => `
+        <div class="weather-cell" data-item="${it.key}">
+          <span class="weather-cell-label">${esc(it.label)}</span>
+          <strong class="weather-cell-value tnum${it.value ? '' : ' is-missing'}">${esc(it.value || '暂无')}</strong>
+        </div>`).join('');
     }
-    if (c.humidity != null) {
-      items.push(`<span class="climate-item">湿度 <strong class="tnum">${c.humidity.toFixed(0)}</strong>%</span>`);
+    // 太阳方位与月亮相位（同一时间点口径；只给当地几何信息，不把直射点当天空天体）
+    if (els.skyFacts) {
+      const slot = vm.slots?.find((x) => x.key === currentSlotKey) || vm.slots?.[0];
+      const parts = [];
+      if (slot && Number.isFinite(slot.elevationDeg)) {
+        const el = Number(slot.elevationDeg);
+        if (el < 0) parts.push('太阳在地平线下');
+        else parts.push(`太阳高度 ${el.toFixed(0)}° · 方位 ${esc(slot.azimuthZh || '')}`);
+      }
+      try {
+        const moon = typeof getMoonInfo === 'function' ? getMoonInfo() : null;
+        if (moon && Number.isFinite(moon.phase)) {
+          const phasePct = Math.round((moon.phase ?? 0) * 100);
+          const vis = Number.isFinite(moon.elevation) && moon.elevation > 0;
+          parts.push(`月相 ${esc(moon.phaseName || '')} ${phasePct}%${vis ? ` · 月亮高度 ${moon.elevation.toFixed(0)}°` : ' · 月亮在地平线下'}`);
+        }
+      } catch { /* 星空未就绪时不阻塞 */ }
+      els.skyFacts.textContent = parts.join(' · ');
+      els.skyFacts.title = '太阳高度与月亮相位按所选地点、同一时刻计算；观赏指数是启发式评分，不是概率。';
     }
-    if (c.aqi != null) {
-      const lv = aqiLevel(c.aqi);
-      items.push(`<span class="climate-item">AQI <strong class="tnum">${c.aqi.toFixed(0)}</strong> ${lv ? lv.text : ''}</span>`);
-    }
-    els.climate.innerHTML = items.join('<span class="climate-sep"></span>');
-    els.climate.hidden = items.length === 0;
   }
 
   // ---------------------------------------------------------------- 四个时段
@@ -223,7 +261,7 @@ export function createRenderer({
       const selected = s.key === currentSlotKey;
       const isZero = !s.empty && s.score !== null && s.score !== undefined && s.score < 0.5;
       // 第 6.3 节：0 分给明确文案，不是一个灰条
-      const score = s.empty ? '—' : (s.score == null ? '—' : (isZero ? '别出门' : s.score.toFixed(0)));
+      const score = s.empty ? '—' : (s.score == null ? '—' : s.score.toFixed(0));
       const when = s.empty ? '无事件' : s.whenLocal;
       const dayTag = s.dayLabel || (s.key.startsWith('tomorrow') ? '明天' : '今天');
       const kindTag = s.kindLabel || (s.kind === 'sunrise' ? '朝霞' : '晚霞');
@@ -233,7 +271,7 @@ export function createRenderer({
                 role="tab" aria-selected="${selected}" data-key="${esc(s.key)}"
                 data-score="${isZero ? 'zero' : 'normal'}"
                 title="${esc(s.label || '')}" aria-label="${esc(s.label || '')}">
-          <span class="slot-kind">${past ? '已结束' : esc(dayTag)}</span>
+          <span class="slot-kind">${past ? `${esc(dayTag)} · 已结束` : esc(dayTag)}</span>
           <span class="slot-when tnum">${esc(s.empty ? '—' : `${kindTag} ${when}`)}</span>
           <span class="slot-score tnum" data-zero="${isZero}">${esc(score)}</span>
         </button>`;
@@ -252,13 +290,20 @@ export function createRenderer({
     const conf = slot.confidence || 'unknown';
     const hasScore = slot.score !== null && slot.score !== undefined && Number.isFinite(Number(slot.score));
     const scoreHtml = hasScore
-      ? `<span class="verdict-index tnum">观赏指数 <strong>${Number(slot.score).toFixed(0)}</strong><span>/100 · 模型估算</span></span>`
+      ? `<span class="verdict-index tnum">观赏指数 <strong>${Number(slot.score).toFixed(0)}</strong><span>/100 · 启发式评分，不是概率</span></span>`
       : '';
     const reasons = (slot.confidenceReasons || []).join('；');
+    const settingsNow = getSettings ? getSettings() : {};
+    const ws = slot.summary?.bestWindowStart;
+    const we = slot.summary?.bestWindowEnd;
+    const best = ws && we
+      ? `<p class="verdict-best">最佳时间 <strong class="tnum">${esc(formatClockRange(ws, we, settingsNow.timeFormat || '24h'))}</strong></p>`
+      : '';
     els.verdict.innerHTML = `
       <span class="verdict-label">${esc(slot.label)} · ${esc(slot.dateLabel)} ${esc(slot.whenLocal)}</span>
-      ${scoreHtml}
       <p class="verdict-text">${esc(slot.verdict || '—')}</p>
+      ${best}
+      ${scoreHtml}
       <span class="confidence-chip" data-level="${esc(conf)}"${reasons ? ` title="${esc(reasons)}"` : ''}>
         ${esc(slot.confidenceLabel || CONFIDENCE_TEXT[conf] || conf)}
       </span>`;
@@ -616,20 +661,14 @@ export function createRenderer({
   let lastPillX = 0;
   let glideTimer = null;
 
-  /**
-   * 第 4.4 节：拉伸—压扁—回弹。
-   *
-   * 滑块横向拉长再压扁，170ms 后弹回原形。
-   * cubic-bezier(0.22, 1.24, 0.36, 1) 里的 1.24 就是回弹来源。
-   */
+  /** 主题分段滑块：只做 120ms 线性平移，不做拉伸/压扁/回弹。 */
   function moveThemePill(targetBtn, instant = false) {
     if (!pill || !targetBtn) return;
     const x = targetBtn.offsetLeft;
     const w = targetBtn.offsetWidth;
     if (w <= 0) return;
-
+    lastPillX = x;
     if (instant) {
-      lastPillX = x;
       pill.style.transition = 'none';
       pill.style.width = `${w}px`;
       pill.style.transform = `translateX(${x}px)`;
@@ -638,28 +677,12 @@ export function createRenderer({
       pill.style.transition = '';
       return;
     }
-
-    // travel 是滑块这一次的位移。lastPillX 在 instant 就位时已写过，
-    // 但如果按钮宽度变化或首次点击，travel 会算成 0——那样就没有形变。
-    // 这里兜底：位移太小时按最小可见形变处理，保证 Q 弹手感始终存在。
-    let travel = Math.abs(x - lastPillX);
-    if (travel < 8) travel = 56;
-    lastPillX = x;
-    const stretchX = 1 + Math.min(0.22, travel / 680);
-    const squashY = Math.max(0.86, 1 - (stretchX - 1) * 0.6);
-
     pill.classList.add('ready');
-    pill.classList.remove('gliding');
-    void pill.offsetWidth;
-    pill.classList.add('gliding');
-
+    pill.style.transition = 'transform 120ms linear, width 120ms linear';
     pill.style.width = `${w}px`;
-    pill.style.transform = `translateX(${x}px) scaleX(${stretchX.toFixed(3)}) scaleY(${squashY.toFixed(3)})`;
+    pill.style.transform = `translateX(${x}px)`;
     clearTimeout(glideTimer);
-    glideTimer = setTimeout(() => {
-      pill.style.transform = `translateX(${x}px) scaleX(1) scaleY(1)`;
-      pill.classList.remove('gliding');
-    }, 170);
+    glideTimer = setTimeout(() => { pill.style.transition = ''; }, 140);
   }
 
   /** 三档切换器 + 液态玻璃滑块：自动（跟随系统深浅色）/ 浅色 / 深色。 */
@@ -1008,79 +1031,102 @@ export function createRenderer({
     )).join('');
   }
 
+  function layerOn(s, item) {
+    return typeof s[item.key] === 'boolean' ? s[item.key] : item.def;
+  }
+
+  function layerButtons(items, s) {
+    return items.map((item) => {
+      const on = layerOn(s, item);
+      return `
+        <div class="layer-row">
+          <button type="button" class="layer-toggle" data-toggle="${item.key}"
+                  role="switch" aria-checked="${on}" aria-pressed="${on}">
+            <span class="layer-toggle-copy">
+              <span class="layer-toggle-label">${esc(item.label)}</span>
+              <span class="layer-toggle-desc">${esc(item.desc)}</span>
+            </span>
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
+        </div>`;
+    }).join('');
+  }
+
   function renderSettings() {
     if (!els.settingsBody) return;
+    // 整页重写设置内容时保留折叠状态与滚动位置，避免每点一个开关就跳回顶部/把辅助线分组折回去
+    const prevRef = els.settingsBody.querySelector('#set-group-reference');
+    const refWasOpen = !!prevRef?.open;
+    const prevScrollTop = els.settingsBody.scrollTop;
     const s = getSettings ? getSettings() : {};
     const home = getHome ? getHome() : null;
     els.settingsBody.innerHTML = `
       <div class="set-group">
-        <span class="set-label">默认常驻城市</span>
+        <span class="set-group-title">外观与显示</span>
+        <div class="set-row"><span class="set-label">外观模式</span><div class="set-seg">${segButtons('skyMode', SKY_MODES, s.skyMode)}</div></div>
+        <div class="set-row"><span class="set-label">底图风格</span><div class="set-seg">${segButtons('baseStyle', BASE_STYLES, s.baseStyle)}</div></div>
+        <div class="set-row"><span class="set-label">画质档位</span><div class="set-seg">${segButtons('quality', QUALITY_LABELS, s.quality)}</div>
+        <p class="set-hint">省电档降低星空粒子、DPR 与地图渲染像素比，不降低底图基本清晰度。</p></div>
+      </div>
+
+      <div class="set-group">
+        <span class="set-group-title">默认常驻城市</span>
         <div class="set-home">
           <div class="set-home-current">
-            <span>${home ? `${esc(home.name)} · ${home.lat.toFixed(2)}°, ${home.lon.toFixed(2)}°` : '未设置（打开时先尝试定位）'}</span>
+            <span>${home ? `${esc(home.name)} · ${home.lat.toFixed(2)}°, ${home.lon.toFixed(2)}°` : '未设置'}</span>
             ${home ? '<button class="btn" type="button" data-act="use-home">前往</button>' : ''}
           </div>
           <div class="set-home-actions">
             <button class="btn" type="button" data-act="set-home">设为当前机位</button>
             ${home ? '<button class="btn" type="button" data-act="clear-home">清除</button>' : ''}
           </div>
-          <p class="set-hint">设置后，打开页面若定位失败或没有分享参数，会直接加载常驻城市。</p>
+          <p class="set-hint">仅在无分享参数且浏览器定位失败时作为兜底。</p>
         </div>
       </div>
 
+      <div class="set-group" id="set-group-map">
+        <span class="set-group-title">地球地图图层</span>
+        <p class="set-group-desc">下面是画在地球上的地理符号。月球下点默认关闭，它不是天空里的月亮本体。</p>
+        ${layerButtons(LAYER_DEFS.map, s)}
+      </div>
+
+      <div class="set-group" id="set-group-sky">
+        <span class="set-group-title">天空与天文</span>
+        <p class="set-group-desc">这些对象画在地球外围的当地可见天穹上，只切换显示，不重建地图与瓦片。</p>
+        ${layerButtons(LAYER_DEFS.sky, s)}
+      </div>
+
+      <details class="set-details" id="set-group-reference">
+        <summary>辅助参考线（默认关闭）</summary>
+        <p class="set-group-desc">三条线分属不同天球参考系：天球赤道（赤纬 0°）、黄道（太阳视路径）、银道面（银纬 0°），不要与地理赤道混淆。</p>
+        ${layerButtons(LAYER_DEFS.reference, s)}
+      </details>
+
       <div class="set-group">
-        <span class="set-label">温度单位</span>
-        <div class="set-seg">${segButtons('tempUnit', { c: '°C', f: '°F' }, s.tempUnit)}</div>
+        <span class="set-group-title">单位与时间</span>
+        <div class="set-row"><span class="set-label">温度单位</span><div class="set-seg">${segButtons('tempUnit', { c: '°C', f: '°F' }, s.tempUnit)}</div></div>
+        <div class="set-row"><span class="set-label">风速单位</span><div class="set-seg">${segButtons('speedUnit', { ms: 'm/s', kmh: 'km/h' }, s.speedUnit)}</div></div>
+        <div class="set-row"><span class="set-label">时间格式</span><div class="set-seg">${segButtons('timeFormat', { '24h': '24 小时', '12h': '12 小时' }, s.timeFormat)}</div></div>
       </div>
 
       <div class="set-group">
-        <span class="set-label">风速单位</span>
-        <div class="set-seg">${segButtons('speedUnit', { ms: 'm/s', kmh: 'km/h' }, s.speedUnit)}</div>
-      </div>
-
-      <div class="set-group">
-        <span class="set-label">时间格式</span>
-        <div class="set-seg">${segButtons('timeFormat', { '24h': '24 小时', '12h': '12 小时' }, s.timeFormat)}</div>
-      </div>
-
-      <div class="set-group">
-        <span class="set-label">底图风格</span>
-        <div class="set-seg">${segButtons('baseStyle', BASE_STYLES, s.baseStyle)}</div>
-      </div>
-
-      <div class="set-group">
-        <span class="set-label">外观模式</span>
-        <div class="set-seg">${segButtons('skyMode', SKY_MODES, s.skyMode)}</div>
-      </div>
-
-      <div class="set-group">
-        <span class="set-label">画质档位</span>
-        <div class="set-seg">${segButtons('quality', QUALITY_LABELS, s.quality)}</div>
-        <p class="set-hint">省电档降低地图渲染像素比，适合手机长时间开着。</p>
-      </div>
-
-      <div class="set-group">
-        <span class="set-label">地图显示</span>
-        <div class="set-seg set-seg-wrap">
-          ${[
-            ['showLabels', '地名'], ['showBoundaries', '国界'], ['showCelestial', '日月标记'], ['meteors', '流星'],
-          ].map(([key, label]) => (
-            `<button type="button" data-toggle="${key}" aria-pressed="${s[key] !== false}">${label}</button>`
-          )).join('')}
-        </div>
-        <p class="set-hint">3D 地球模式显示星空与银河；日月标记是地图上的直射点符号，不是天空中的太阳或月亮本体。流星为低频彩蛋，可单独关闭。</p>
-      </div>
-
-      <div class="set-group">
-        <span class="set-label">缓存</span>
+        <span class="set-group-title">恢复与缓存</span>
         <div class="set-home-actions">
-          <button class="btn set-danger" type="button" data-act="clear-cache">一键清缓存</button>
+          <button class="btn" type="button" data-act="reset-layers">恢复默认图层</button>
+          <button class="btn" type="button" data-act="clear-weather-cache">清天气缓存</button>
+          <button class="btn set-danger" type="button" data-act="clear-cache">清全部缓存（含地图瓦片）</button>
         </div>
-        <p class="set-hint">清掉气象数据缓存与本地偏好之外的临时数据，不会退出收藏。</p>
+        <p class="set-hint">天气缓存只清气象数据；全部缓存额外清地图瓦片缓存与 Service Worker 缓存，不会退出收藏和偏好。</p>
       </div>`;
+    const nextRef = els.settingsBody.querySelector('#set-group-reference');
+    if (nextRef && refWasOpen) nextRef.open = true;
+    els.settingsBody.scrollTop = prevScrollTop;
   }
 
   els.btnRefresh?.addEventListener('click', () => {
+    if (typeof onRefresh === 'function') onRefresh();
+  });
+  els.emptyRetry?.addEventListener('click', () => {
     if (typeof onRefresh === 'function') onRefresh();
   });
   els.btnSettings?.addEventListener('click', () => setSettingsOpen(!settingsOpen));
@@ -1091,8 +1137,8 @@ export function createRenderer({
     if (!btn) return;
     if (btn.dataset.toggle) {
       const key = btn.dataset.toggle;
-      const cur = getSettings ? getSettings() : {};
-      if (typeof onApplySettings === 'function') onApplySettings({ [key]: cur[key] === false });
+      const next = btn.getAttribute('aria-pressed') !== 'true';
+      if (typeof onApplySettings === 'function') onApplySettings({ [key]: next });
       renderSettings();
       return;
     }
@@ -1112,8 +1158,23 @@ export function createRenderer({
     } else if (act === 'use-home' && typeof onUseHome === 'function') {
       setSettingsOpen(false);
       onUseHome();
-    } else if (act === 'clear-cache' && typeof onClearCache === 'function') {
-      onClearCache();
+    } else if (act === 'clear-weather-cache' && typeof onClearCache === 'function') {
+      onClearCache('weather');
+      renderSettings();
+    } else if (act === 'clear-cache') {
+      if (typeof onClearAllCaches === 'function') onClearAllCaches();
+      else if (typeof onClearCache === 'function') onClearCache('all');
+      renderSettings();
+    } else if (act === 'reset-layers') {
+      if (typeof onResetLayers === 'function') onResetLayers();
+      else if (typeof onApplySettings === 'function') {
+        const defs = [...LAYER_DEFS.map, ...LAYER_DEFS.sky, ...LAYER_DEFS.reference];
+        const patch = {};
+        for (const d of defs) patch[d.key] = d.def;
+        onApplySettings(patch);
+      }
+      renderSettings();
+      toast('已恢复默认图层');
     }
   });
 
@@ -1282,7 +1343,22 @@ export function createRenderer({
 
   bindDrawer();
 
+  /** 更新面板里的所选地点当地时间（每 30 秒刷新，不占网络或地图资源）。 */
+  function updateLocalClock(vmNow = currentVm) {
+    if (!els.placeClock) return;
+    if (!vmNow) { els.placeClock.textContent = ''; return; }
+    try {
+      const hhmm = fmtLocalHHMM(new Date(), vmNow.utcOffsetHours ?? 0, vmNow.timeZone);
+      const fmt = formatClock(hhmm, (getSettings ? getSettings().timeFormat : '24h') || '24h');
+      els.placeClock.textContent = hhmm ? `当地 ${fmt}` : '';
+    } catch { els.placeClock.textContent = ''; }
+  }
+
   // ---------------------------------------------------------------- 对外接口
+  const clockTimer = setInterval(() => {
+    if (currentVm) updateLocalClock(currentVm);
+  }, 30000);
+
   return {
     toast,
     setStatus,
@@ -1335,27 +1411,39 @@ export function createRenderer({
       els.verdict.classList.add('is-empty');
     },
 
-    /** 渲染加载骨架。 */
-    renderLoading(name) {
+    updateLocalClock,
+
+    /** 渲染加载骨架：明确显示正在加载的坐标与天气状态，不让面板只剩空骨架。 */
+    renderLoading(name, meta = '') {
       clearProfile();
       profileSunElev = null;
       scrubColor = null;
+      currentVm = null;
+      currentSlotKey = null;
       els.empty.hidden = true;
+      if (els.emptyRetry) els.emptyRetry.hidden = true;
       els.content.hidden = false;
       els.footer.hidden = true;
       els.verdict.classList.remove('is-empty');
       els.placeName.textContent = name || '正在计算…';
-      els.placeMeta.textContent = '';
+      els.placeMeta.textContent = meta || '';
+      if (els.placeClock) els.placeClock.textContent = '';
       if (els.placeUpdated) { els.placeUpdated.textContent = ''; els.placeUpdated.hidden = true; }
-      // #18：切城市加载中要清掉旧城市的时段/时间轴/剖面/色卡，避免新地名配旧数据
+      // 切城市加载中清掉旧城市的时段/时间轴/剖面/色卡，避免新地名配旧数据
       if (els.climate) { els.climate.innerHTML = ''; els.climate.hidden = true; }
-      if (els.slots) els.slots.innerHTML = '';
+      if (els.weatherOverview) {
+        els.weatherOverview.innerHTML = ['气温', '天气', '风速', '湿度', '能见度', 'AQI'].map((label) => `
+          <div class="weather-cell"><span class="weather-cell-label">${label}</span>
+          <strong class="weather-cell-value is-missing">加载中</strong></div>`).join('');
+      }
+      if (els.skyFacts) els.skyFacts.textContent = '天气加载中，地图可继续拖动';
+      if (els.slots) els.slots.innerHTML = '<p class="loading-note is-slots">正在计算当地日出日落与四时段天气…</p>';
       if (els.timeline) els.timeline.innerHTML = '';
       if (els.swatches) els.swatches.innerHTML = '';
-      els.verdict.innerHTML = '<div class="skeleton skeleton-block"></div>';
-      els.models.innerHTML = '<div class="skeleton skeleton-line"></div>'
-        + '<div class="skeleton skeleton-line"></div>'
-        + '<div class="skeleton skeleton-line"></div>';
+      if (els.models) els.models.innerHTML = '';
+      if (els.advancedDetails) els.advancedDetails.open = false;
+      els.verdict.innerHTML = '<div class="skeleton skeleton-block"></div>'
+        + '<p class="loading-note" role="status">正在加载天气、光路与地图图层…</p>';
     },
 
     /** 渲染完整 ViewModel。 */
@@ -1374,6 +1462,7 @@ export function createRenderer({
       els.placeName.textContent = vm.name;
       els.placeMeta.textContent = `${vm.coordsLabel} · ${vm.tzLabel}`;
       els.placeMeta.title = vm.timeZone ? `当地时区：${vm.timeZone}` : '';
+      updateLocalClock(vm);
       // #8：旧版显示的是日出/日落时间（slot.whenLocal），极昼极夜还会 undefined。
       // 改成数据生成时刻（vm.generatedAt），按地点时区格式化成 HH:mm。
       if (els.placeUpdated) {

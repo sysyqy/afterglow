@@ -1,3 +1,28 @@
+# BUGFIX_LOG.md — V5 更新（2026-12-17）
+
+> 本节记录 V5（基于 `main` `74dac06`）的改动，下方保留 V3 修改记录。版本戳最终写入 `202612171437`（`node scripts/stamp_assets.mjs --check` 通过）；最终提交 SHA 与 CI/线上结果见 `TEST_REPORT.md`。
+
+## V5 一、核心代码整改
+
+- **设置与主题**：`web/js/state/settings.js` 单一 `skyMode` 来源 + 14 个独立图层开关（`LAYER_DEFS` map 6 / sky 5 / reference 3），旧键迁移；`theme.js` 移除 `theme-switching` 全局遮罩，只改 surface token，不重建地图/星空；`index.html` 首帧前预绘制主题。
+- **加载状态机**：`main.js` 首选有限值校验后的 `?lat=&lon=` 直达，其次常驻城市、定位、默认；`renderer.js` 加载/空态/天气失败重试按钮、当地时间 `#place-clock`、设置中心七分组与 `<details>` 保持、四时段紧凑卡；`index.html`/`v5.css` 承载 `#map-state` 与 V5 组件层。
+- **地图底图与缓存**：`polar-tiles.js` 全球底图 URL 固定（Esri Imagery/Dark Gray/Terrain Base），新增 `agpolar-*://overlay/{z}/{x}/{y}?d=&l=` 独立 overlay；`local-earth.js` 新增 `aglocal-earth://tile/{z}/{x}/{y}` 本地兜底；`controller.js` 三套全局 source 常驻、切换 opacity/visibility 并等待新源 loaded（4.5s 超时回退）、极区独立 `setTiles`、地理赤道/直射点/月球下点独立图层、夜半球 CanvasSource 刷新加固；`clearMapTileCache()` 修复 MapLibre 6 `style.tileManagers` + `clearTiles()` + 显式 `_updateSources`，新增诊断字段。
+- **月亮/太阳/银河/参考线**：`astro.js` 银道↔赤道、黄道变换；`starfield.js` Meeus 月历 + 站心地平坐标（视差/折射）+ 日月黄经差相位（`>0.9995` 归零）+ 太阳 ENU 亮边方向 + 银河/银心/暗尘 + 天球赤道/黄道/银道面独立绘制 + 太阳高缩放 `z>=5.35` 隐藏。
+- **流星**：`meteor.js` 首颗 55–120s、之后 130s–52min、同屏 1 颗、关闭即清空 active/queue/RAF/canvas；浅色主题不暂停仅换配色；`main.js` 同步 `meteor.setSurface`。
+- **Service Worker/资源戳**：`sw.js` 补齐 `system.css`、`v5.css`、`compass.js`、`nighttile.js`、`siteTime.js`、`local-earth.js`、`polar-tiles.js` 预缓存；`stamp_assets.mjs` 校验只检查 `.css/.js/.webmanifest/.svg/.png`，忽略导航链接 `./`；最终戳 `202612171437`。
+
+## V5 二、测试中真实发现并修复的问题
+
+1. **对拍文案不一致**：`scripts/validate_astro.py` 23/23 通过后，Python/JS 对拍失败 2 项（旧“希望很小，不建议专程出门” vs 新“条件很差，不建议专程前往”）；同步 `src/afterglow/physics/consensus.py` 与 `docs/algorithm.md` 后 1021/1021 通过。
+2. **清全部缓存空操作**：读 vendored MapLibre 6.22 发现 `style.sourceCaches` 已不存在；改 `style.tileManagers` 后仍不重下当前视口，最终加显式 `_updateSources(...)`；`tile-cache-persistence.mjs` 加 `tileCacheClears >= 1` 与清后重新请求断言，6/0 通过。
+3. **截图夹具黑球**：`tests/e2e/lib.mjs` 在 `mockTiles:false` 仍 `page.route` 返回 1×1 透明 PNG，读回 GPU 纹理确认 `size=[1,1]`；改为 `route.continue()` 后连续 3 桌面 + 3 移动上下文中心亮度 67.3/85.6/85.6；重采 21 张截图全部正常；`capture_v5_screenshots.mjs` 移动端前重启浏览器避免 WebGL 上下文耗尽。
+4. **页面版本戳误判**：`<a href="./">` 品牌链接被 stamp 校验当成本地静态资源；限制扩展名后通过。
+5. **首轮完整 E2E 的 `sun.mjs` setup 瞬态 45s 超时**：单独重跑 7/7，随后完整重跑 10 脚本全过；作为观察项如实记录（见 `TEST_REPORT.md`）。
+
+---
+
+# V3 历史记录（保留，供对照）
+
 # 修改记录（2026-12-17 V3 质量重建）
 
 版本戳：`202612170430`（`web/sw.js` 与全部本地资源 `?v=` 同步，`node scripts/stamp_assets.mjs --check` 通过）

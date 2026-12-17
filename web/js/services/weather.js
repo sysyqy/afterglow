@@ -13,8 +13,8 @@
  * 超过新鲜期但不到 24 小时的缓存先秒出，同时后台刷新并在返回里附 refreshPromise。
  */
 
-import { raymarch } from '../core/raymarch.js?v=202612170430';
-import { localParts } from '../core/siteTime.js?v=202612170430';
+import { raymarch } from '../core/raymarch.js?v=202612171437';
+import { localParts } from '../core/siteTime.js?v=202612171437';
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';

@@ -3,7 +3,8 @@
  *
  * 频率模型：正常 2–4 颗/小时（均值约 24 分钟一颗，最长 52 分钟）；极少数窗口允许第二颗在
  * 4–10 秒后出现，硬冷却 20 分钟；亮流星和带余迹的火流星只占很小比例。
- * 打开后前 55–120 秒干净，页面不可见、浅色主题或开启减少动态时完全暂停。
+ * 打开后前 55–120 秒干净；页面不可见、用户关闭或开启减少动态时完全暂停。
+ * 流星是独立开关，不受浅色/深色主题强行关闭。
  */
 
 const MIN_GAP_MS = 130e3;
@@ -91,7 +92,7 @@ export function createMeteors(canvas, opts = {}) {
   }
 
   function canRun() {
-    return state.enabled && state.visible && state.surface === 'dark' && !state.reduced && !pageHidden();
+    return state.enabled && state.visible && !state.reduced && !pageHidden();
   }
 
   function clearCanvas() {
@@ -278,8 +279,7 @@ export function createMeteors(canvas, opts = {}) {
 
   function setSurface(surface) {
     state.surface = surface === 'light' ? 'light' : 'dark';
-    if (state.surface !== 'dark') clearAll();
-    else if (state.visible) start();
+    // 主题不再是流星的开关；是否显示只由独立开关、页面可见性和减少动态偏好决定。
   }
 
   function setQuality(q) {

@@ -1,3 +1,20 @@
+# AUDIT.md — V5 更新（2026-12-17）
+
+> 本节记录 V5（V1–V4 合并 + 第 17–22 章）全量整改的审计结论；下方保留 V3 审计作为历史记录。详细复现与证据见 `SCREENSHOT_BUG_AUDIT_V5.md`、`TILE_CACHE_ARCHITECTURE_V5.md`、`ASTRONOMY_LAYER_AUDIT_V5.md`、`VISUAL_AUDIT_V5.md`、`DESIGN_RESEARCH.md` 与 `TEST_REPORT.md`。
+
+V5 基于 `main` `74dac06` 工作区完成，覆盖以下审计项：
+
+1. **产品与文案**：产品统一为 `Afterglow · 全球霞光观赏预报`；清掉元数据/界面中剩余“今晚”表述（`web/manifest.webmanifest` 主题色改 `#FAF9F5`，`index.html` 初始 `theme-color` 同步）；裁决文案由“希望很小/别专程跑”统一为“条件很差/不建议专程前往”等自然表述，并同步 `src/afterglow/physics/consensus.py` 与 `docs/algorithm.md`，修复 Python/JS 同源对拍 2 项失败（复跑 1021/1021）。
+2. **月亮与太阳**：拆分“天空月亮本体（`showMoonBody`）”与“月球下点（`showSublunarPoint`，默认关）”、拆分“天空太阳本体（`showSunBody`）”与“太阳直射点（`showSubsolarPoint`，默认关）”；月亮用 Meeus 月历 + 站心视差/折射 + 日月黄经差相位（`>0.9995` 归零）+ 当地太阳 ENU 亮边方向；太阳高缩放 `z>=5.35` 自动隐藏。
+3. **天文图层**：14 个独立开关（`LAYER_DEFS` 三组：地球地图 6 / 天空天文 5 / 辅助参考线 3），新增地理赤道、天球赤道、黄道、银道面独立表达；银河/银心/银道面用同一 IAU J2000 银道坐标变换；旧 `showCelestial` 读取时迁移清除。
+4. **地球与瓦片缓存**：三套全球底图稳定 URL 常驻，切换只改可见性并在新源 loaded 后隐藏旧层（4.5s 超时回退）；极区夜色拆为独立 `agpolar-*://overlay/{z}/{x}/{y}?d=&l=`，只在跨 bucket 时对 overlay `setTiles()`；新增 `aglocal-earth://` 本地零网络兜底；修复 MapLibre 6.22 `clearMapTileCache()` 只遍历已不存在的 `style.sourceCaches` 导致清全部缓存为空操作的真实缺陷（改用 `style.tileManagers[*].clearTiles()` + 显式 `_updateSources` 重排当前视口），补断言并 6/0 通过。
+5. **加载/主题/UI**：新增 `?lat=&lon=` 直达优先与有限值校验、常驻城市/定位兜底；首屏加载/空态/天气失败重试；首帧前预绘制 `skyMode`，去掉 `theme-switching` 全局遮罩；左上控件改同页返回；设置中心七分组可滚动、右侧 2×2 紧凑时段卡与六格天气速览、移动端抽屉；`web/sw.js` 补齐遗漏的 CSS/JS 预缓存；`stamp_assets.mjs` 只校验静态资源扩展名，导航链接 `./` 不再误判。
+6. **测试夹具与截图**：修复 `tests/e2e/lib.mjs` 在 `mockTiles:false` 时仍用 `page.route` 把 Esri 瓦片替换为 1×1 透明 PNG 的真实测试缺陷（移动端黑球根因，非渲染 bug）；真实截图 21 张重采全部明亮；新增 6 个 E2E 脚本（tile-cache-persistence / astronomy-layers / moon-orientation / theme-no-flash / first-paint-loading / ui-card-usability）、单元测试 `unit_astronomy_v5.mjs`、真实网络 smoke `real-network-smoke.mjs`、长测脚本 `meteor_long.mjs`/`astronomy_stress.mjs`，并把 10 个核心 E2E 接入 `.github/workflows/ci.yml` 上传 artifacts。
+
+---
+
+# V3 历史记录（保留，供对照）
+
 # Afterglow V3 质量重建审计记录
 
 审计与终验时间：2026-12-17 02:20–05:35（UTC+8）

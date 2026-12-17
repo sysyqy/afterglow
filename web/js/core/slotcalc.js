@@ -5,17 +5,17 @@
  * Worker 不可用时的同步回退，两条路共用这一份实现保证数值一致。
  */
 
-import { solarPosition } from './astro.js?v=202612170430';
-import { formatClock, formatDateLabel, offsetLabel } from './siteTime.js?v=202612170430';
-import { cloudLightColor, rgbToHex } from './optics.js?v=202612170430';
-import { buildTimeline, raymarchScore, summarizeTimeline } from './raymarch.js?v=202612170430';
+import { solarPosition } from './astro.js?v=202612171437';
+import { formatClock, formatDateLabel, offsetLabel } from './siteTime.js?v=202612171437';
+import { cloudLightColor, rgbToHex } from './optics.js?v=202612171437';
+import { buildTimeline, raymarchScore, summarizeTimeline } from './raymarch.js?v=202612171437';
 import {
   buildAssessment, modelOutcome, sunriseAdvanceMinutes,
-} from './scoring.js?v=202612170430';
-import { compass16, compassZh } from './compass.js?v=202612170430';
+} from './scoring.js?v=202612171437';
+import { compass16, compassZh } from './compass.js?v=202612171437';
 import {
   PRIMARY_MODEL, MODEL_LABELS, raymarchForModel,
-} from '../services/weather.js?v=202612170430';
+} from '../services/weather.js?v=202612171437';
 
 /** 当地时区偏移 → 时区标签（有 IANA 时区时按其真实偏移显示）。 */
 export function tzLabel(utcOffsetHours, timeZone = null, date = new Date()) {
