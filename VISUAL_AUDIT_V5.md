@@ -4,7 +4,7 @@
 - 原始记录：`docs/screenshots/v5/manifest.json`（`generatedAt = 2026-12-17T06:21:08.457Z`，`commit = 74dac06`）
 - 目录：`docs/screenshots/v5/`，共 21 张 JPEG，最小 71,329 B，最大 265,837 B，全部 ≤300 KB
 - 采集条件：瓦片为真实 Esri / OpenFreeMap 网络；外围天气与地名由测试夹具固定（见 `tests/e2e/lib.mjs`），截图未做合成、未做后期绘制
-- 采集日志：`C:\Users\18412\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode\workspace\v5_capture.log`（errors=0）
+- 采集日志：本地工作区 `v5_capture.log`（errors=0，未纳入仓库）
 - 人工目视复核：联系表 `workspace\v5_final_sheet.jpg`，21 张全部明亮正常，无黑球、无空白、无遮罩残留
 
 ## 1. 截图清单与实测数据
