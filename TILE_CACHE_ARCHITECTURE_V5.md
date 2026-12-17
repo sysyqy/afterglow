@@ -62,7 +62,7 @@ V5 把“全球稳定底图”与“随时间变化的极区 overlay”彻底拆
 | 运行时 | `afterglow-runtime-${VERSION}` | 动态 GET 请求（非瓦片主机） | 上限 80 条，超出淘汰最旧 |
 | 瓦片 | `afterglow-tiles-${VERSION}` | 远程栅格/矢量瓦片 GET | 上限 260 条，超出淘汰最旧 |
 
-- `VERSION` 由 `scripts/stamp_assets.mjs` 统一写入 `sw.js` 与 `index.html` 所有本地 `?v=` 查询串。当前仓库戳为 `202612171429`（提交前将再跑一次 stamp 同步本轮 `controller.js` 改动）。
+- `VERSION` 由 `scripts/stamp_assets.mjs` 统一写入 `sw.js` 与 `index.html` 所有本地 `?v=` 查询串。最终仓库戳为 `202612171437`（`stamp_assets.mjs --check` 通过，提交为 `2ec3fff`）。
 - 页面 `?v=` 与 SW `VERSION` 不一致时，SW 对静态外壳直接走网络，避免旧 HTML 引用新 JS 的混搭。
 - 瓦片请求只缓存成功响应（`res.ok` 或 opaque），网络失败不写入缓存。
 - 缓存清除：页面的“清全部缓存”向 SW 发送消息删除 `afterglow-tiles-*` 与 `afterglow-runtime-*`（不动 `afterglow-shell-*`），同时清理 MapLibre 内存瓦片缓存。
@@ -99,12 +99,12 @@ MapLibre 6.22 把瓦片缓存挂在 `map.style.tileManagers`（`TileManager` 实
 
 `tests/e2e/real-network-smoke.mjs` 不安装 mock，真实访问 Open-Meteo、Esri、OpenFreeMap，输出 `tests/e2e/artifacts/real-network/smoke.json` 与 `real-network-home.jpg`：
 
-- `elapsedMs = 4291`
-- `place = "分享机位"`
+- 最终一次本地复跑：`elapsedMs = 6913`、`place = "越秀区"`、`clock = "当地 14:40"`、`timeZone = "Asia/Shanghai"`
 - 天气速览：`15.1°C / 阴 / 2.6 m/s / 72% / 9 km / 71 良`
-- 时段卡 4 张
+- 四时段 4 张卡；静态资源版本 `js/main.js?v=202612171437`
 - 请求统计：`openMeteo 4/4 200`、`esri 37/37 200`、`openFreeMap 10/10 200`
 - `errors = []`、`failed = []`、`badResponses = []`、`ok = true`
+- 线上 `https://sysyqy.github.io/afterglow/` 复跑见 `TEST_REPORT.md` 第六节：`elapsedMs=11645`，三类请求均 200，`ok=true`。
 
 端点本机实测均为 200：
 

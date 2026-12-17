@@ -1,7 +1,7 @@
 # VISUAL_AUDIT_V5 — 21 张真实浏览器截图逐张审计
 
 - 截图采集：真实 Chromium（Playwright 1.66），`node tests/e2e/capture_v5_screenshots.mjs`
-- 原始记录：`docs/screenshots/v5/manifest.json`（`generatedAt = 2026-12-17T06:21:08.457Z`，`commit = 74dac06`）
+- 原始记录：`docs/screenshots/v5/manifest.json`（`generatedAt = 2026-12-17T06:21:08.457Z`；采集基线 `captureBaseCommit = 74dac06`，对应代码提交 `commit = 2ec3fff`）
 - 目录：`docs/screenshots/v5/`，共 21 张 JPEG，最小 71,329 B，最大 265,837 B，全部 ≤300 KB
 - 采集条件：瓦片为真实 Esri / OpenFreeMap 网络；外围天气与地名由测试夹具固定（见 `tests/e2e/lib.mjs`），截图未做合成、未做后期绘制
 - 采集日志：本地工作区 `v5_capture.log`（errors=0，未纳入仓库）
@@ -93,6 +93,6 @@
 ## 4. 视觉限制（未覆盖或如实说明）
 
 - 截图均在 Chromium + SwiftShader（软件 WebGL）下采集，未在真实手机 Safari/Firefox 上复测；
-- manifest 的 `commit` 字段仍为 `74dac06`（采集时 HEAD 尚未包含 V5 提交）；提交后应把本报告与 `manifest.json` 的实际提交 SHA 对齐，或在 `TEST_REPORT.md` 记录采集基线；
+- manifest 的采集基线为 `74dac06`（采集时 V5 改动尚未提交），推送后已把 `commit` 回填为对应代码提交 `2ec3fff` 并新增 `captureBaseCommit`/`commitNote` 说明，`generatedAt` 保留采集时刻；
 - 所有截图场景固定为 2026-12-17 的时间夹具与特定城市（广州/洛杉矶），不代表全球所有时区、极昼极夜和全部缩放级别；
 - `mobile-dark-home`/`mobile-light-home` 当前月亮在视口外，未单独截取移动端月亮可见场景（桌面与月相四张已覆盖月亮渲染）。

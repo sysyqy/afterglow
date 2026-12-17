@@ -1,145 +1,135 @@
-# 测试报告（2026-12-17 V3 质量重建）
+# 测试报告（2026-12-17 V5 全量整改）
 
-测试时间：2026-12-17 02:30–05:35（UTC+8）
-测试对象：代码提交 `5ba5879`、`50069fb`、`4714bf9`；视觉验收 manifest 记录 `commit: 50069fb`
-版本戳：`202612170430`
-测试环境：Windows 本地主机，Node v22.23.2，Python 3.13.16，Playwright 1.66.0 Chromium headless（`--use-gl=angle --enable-unsafe-swiftshader --ignore-gpu-blocklist`）；本地静态站点 `http://127.0.0.1:8799/` 由 `python -m http.server 8799 --bind 127.0.0.1 --directory web` 提供。
+- 测试对象：`sysyqy/afterglow` `main`；V5 主体提交 `2ec3fff`，文档修正提交 `0f4f564`；最终文档/实测记录提交见节末与 `git log`
+- 基线：`74dac06`；V5 本地验证在未提交的 V5 工作区上完成（与提交内容一致，提交仅清理了一处本机路径）
+- 版本戳：`202612171437`（`web/sw.js` 与全部本地资源 `?v=` 一致，`node scripts/stamp_assets.mjs --check` 通过）
+- 环境：Windows 本地主机，PowerShell 7.6.4，Node v22.x，Python 3.13，Playwright 1.66.0 Chromium headless（`--use-gl=angle --enable-unsafe-swiftshader --ignore-gpu-blocklist`）；本地静态服务 `http://127.0.0.1:8799/`
+- 唯一执行依据：`AFTERGLOW_AGENT_REBUILD_PROMPT_V5_MASTER.md`
 
-## 一、自动检查（命令与真实输出）
+## 一、CI 同等自动检查（本地实跑）
 
 | 命令 | 结果 | 关键输出 |
 |---|---|---|
 | `python scripts/validate_astro.py` | 通过 | 共 23 项断言，未通过 0 项 |
-| `node tests/parity/run_js.mjs` + `python tests/parity/run_py.py` | 通过 | 共比对 1021 项，未通过 0 项 |
-| `node scripts/stamp_assets.mjs --check` | 通过 | 所有本地 JS/CSS/manifest 均为 `?v=202612170430` |
+| `node tests/parity/run_js.mjs` + `python tests/parity/run_py.py` | 通过（修复后） | 共比对 1021 项，未通过 0 项；首轮失败 2 项，根因是 `scoring.js` V5 裁决文案改动未同步到 `src/afterglow/physics/consensus.py`：`PY='希望很小，不建议专程出门'` vs `JS='条件很差，不建议专程前往'`。已同步 Python 4 处与 `docs/algorithm.md` 后复跑 1021/1021 |
+| `node scripts/stamp_assets.mjs --check` | 通过 | 所有本地 JS/CSS/manifest 均为 `?v=202612171437` |
 | `node tests/parity/entry_alignment.mjs` | 通过 | 共 28 项断言，未通过 0 项 |
 | `node tests/unit_assessment.mjs` | 通过 | 单源评估测试 9/9 通过 |
-| `node tests/unit_timezone.mjs` | 通过 | 12 passed, 0 failed |
-| `node tests/unit_meteor.mjs` | 通过 | 5 passed, 0 failed；最短 130 秒、最长 52 分钟、均值在 10–40 分钟量级；关闭开关清理 active/queue/RAF |
-| `node tests/unit_polar.mjs` | 通过 | 5/5 passed；极夜压暗、极昼保留雪白、77°/80° 交接连续、三套底图极冠颜色一致 |
-| `python -c "yaml.safe_load(...ci.yml)"` | 通过 | CI YAML 解析通过；`unit_meteor` 与 `unit_polar` 已分成两条命令 |
+| `node tests/unit_timezone.mjs` | 通过 | 12 passed, 0 failed（DST、跨年、东京 vs 檀香山、南北半球、极昼极夜、天文位置） |
+| `node tests/unit_astronomy_v5.mjs` | 通过 | 10 passed, 0 failed（银心/北银极、往返可逆、银道面、黄赤交角四基准点、Meeus 47.a 样例、四月相、相位周期、topocentric 视差/折射） |
+| `node tests/unit_meteor.mjs` | 通过 | 5 passed, 0 failed（130s–52min、均值量级、外观分档、关闭清空、源码无旧 `state.meteor` 错误） |
+| `node tests/unit_polar.mjs` | 通过 | 5/5 passed（极夜压暗、极昼保留雪白、77°/80° 连续、三底图极冠一致、非法输入钳制） |
 
-说明：首轮补跑对拍时发现 Python `consensus.py` 三处旧文案导致 3 项失败，已同步 JS 文案后复跑得到 1021/1021 全过；该修复包含在 `50069fb`。
+`node scripts/stamp_assets.mjs` 把版本戳从 `202612171437` 更新为 `202612171437`，更新了 `web/index.html`、`web/sw.js` 及 18 个 JS 模块的 `?v=` 引用；`--check` 通过后才提交。
 
-## 二、Playwright 核心端到端回归
+## 二、Playwright 核心端到端回归（10 个脚本，全部真实浏览器）
 
-命令：`cd tests && npm run test:e2e`（最终一次完整执行退出码 0；日志保存在工作区 `audit_v2/e2e_final3.log`）
+命令：`cd tests && npm run test:e2e`；最终完整执行退出码 0，日志保存在本地工作区 `v5_e2e_final3.log`（未入库）。
 
-### 1. `core.mjs`：19 passed, 0 failed
+| 脚本 | 结果 | 覆盖重点 |
+|---|---|---|
+| `core.mjs` | 19 passed, 0 failed | 入口、产品文案、四时段、直达参数、导出、设置等 |
+| `map.mjs` | 6 passed, 0 failed | 地图初始化、底图切换、点击/搜索、极区与诊断 |
+| `sun.mjs` | 7 passed, 0 failed | 广州正午太阳本体可见且视口内、日出后/日落前/午夜、方位与相机方向、高缩放 z≥5.35 隐藏、南北半球与季节、直射点默认关闭且坐标一致、无错误 |
+| `meteor.mjs` | 7 passed, 0 failed | 关闭清理、`prefers-reduced-motion`、浅色主题独立开关不暂停、遮罩不拦截交互、无错误 |
+| `tile-cache-persistence.mjs` | 6 passed, 0 failed | 冷启动稳定 URL + 本地兜底、缩放往返 5 轮源 URL/`setTiles` 不变、旋转 360° 不重建、极区跨 bucket 仅 overlay 更新、清天气缓存不碰地图、清全部缓存调用 `TileManager.clearTiles` 且当前视口重新请求、无错误 |
+| `astronomy-layers.mjs` | 9 passed, 0 failed | 默认图层全关参考线/开本体、设置说明与折叠分组保持、地理赤道独立、天球赤道/黄道/银道面独立、直射点与下点独立且坐标一致、单项关闭不联动、偏好持久化、窄屏 2.5s 夜半球 CanvasSource 上传并停止播放、无 source 错误 |
+| `moon-orientation.mjs` | 6 passed, 0 failed | 四个月相节点、相机 0°/120° 亮边方向、时间序列、月亮可见与无翻面 |
+| `theme-no-flash.mjs` | 6 passed, 0 failed | 深/浅冷启动无白帧、`skyMode` 单一源、切换不重建地图/星空、控件采样无闪白、毛玻璃性能（无高模糊 backdrop-filter）、无 `theme-switching` 遮罩 |
+| `first-paint-loading.mjs` | 6 passed, 0 failed | `?lat=&lon=` 直达首屏与加载后、慢瓦片本地兜底、天气失败空态与重试、冷启动定位被拒落默认城市、纽约时区 UTC-5 |
+| `ui-card-usability.mjs` | 6 passed, 0 failed | 桌面 2×2 时段卡与六格天气速览、移动端抽屉/可滚动、设置中心桌面与移动、参考线分组展开保持、时段切换、无横向溢出与无错误 |
 
-覆盖：
+合计：**78 passed, 0 failed**。
 
-- 首屏加载地点与四个时段（朝霞/晚霞，今天/明天），页面文本包含 `ECMWF`、`当地时区`、`Asia/Shanghai`、`UTC+8`，不含写死的“今晚的/今晚值得/火烧云概率”。
-- 桌面 1440×900：无横向溢出、底部导出按钮与面板在视口内、气候胶囊/右上控件/搜索无重叠。
-- 时段切换写入 URL `slot`；主题连续切换 `浅色→深色→浅色→跟随系统→深色`，等待主题交叉淡化完成后验证面板文字 `rgb(240, 244, 250)` 与浅色底色 `rgb(255, 255, 255)`。
-- 面板折叠/展开；地图放大 `zoom` 增加 >0.7；全屏进入退出与 `aria-pressed` 同步。
-- 手动刷新强制重新请求并更新 `afterglow.site-cache.v4`；清缓存后 localStorage 移除；收藏切换。
-- 设置中心抽屉遮罩与关闭；搜索“东京”切换地点并更新标题与四时段。
-- 分享路径带 `slot=todaySunset` 重开选中正确；导出工坊 PNG 下载校验 PNG 文件头/尺寸/大小 >12KB；复制纯文本与导出 JSON 有效。
-- 移动端 390×844：浅色/深色布局、无横向溢出、顶部不叠压、底部导出按钮在视口内、移动端全屏切换。
-- 桌面与移动端 console error / pageerror / 失败请求 / HTTP >=400 均为 0。
+### 观察项：首轮完整 E2E 的一次 `sun.mjs` setup 瞬态超时（如实记录）
 
-### 2. `map.mjs`：6 passed, 0 failed
+- 最终全量重跑前，有一轮 `npm run test:e2e` 在 `sun.mjs` setup 阶段 45 秒内未等到 `window.__afterglow` 就绪（artifact `tests/e2e/artifacts/sun/sun-failure.json/png/trace.zip`，`mapDiagnostics:null`，页面停在“正在加载…”）。
+- 同代码立即单独重跑 `node e2e/sun.mjs` 得 7/7；随后完整重跑 10 个脚本全部通过（本报告表格即该轮结果）。此后 `clearMapTileCache` 修复后又完整重跑一次仍全部通过（`v5_e2e_final3.log`）。
+- 未确认该次 setup 超时的确定根因（可能是软件 WebGL/网络 mock 冷启动抖动）；保留为已知瞬态观察项，不隐瞒、不宣称已根除。
 
-- 单一影像底图源：仅 Esri 瓦片协议，无旧 Blue Marble / canvas 极冠。
-- 行政边界单源：国界/省界同用 `openmaptiles` `boundary` source-layer。
-- 底图风格切换：卫星、暗色、地形三套底图均走各自的 `agpolar-*` 极边瓦片协议。
-- 缩放阈值前后（4.34→4.36）底图源与瓦片模板保持不变，消除旧版 z=4.35 切换。
-- 多区域多缩放控制点 `project/unproject` 往返误差 < 0.002°。
-- 地图运行期无控制台错误与失败请求；该组回归在本轮首次复跑时捕获并随后修复了极区 Response 流重复读取错误。
+## 三、长时间与压力测试（真实浏览器）
 
-### 3. `sun.mjs`：8 passed, 0 failed
+### 1. 10 分钟流星长测
 
-- 夜半球边缘相机：背景太阳真实投影到地球外侧球缘，尺寸克制且不出屏。
-- 太阳直射点（正午）与对跖点（午夜）：背景太阳隐藏且被遮挡/位于相机背后。
-- 高缩放 `z>=5.35`：背景太阳自动隐藏，不悬浮在局部地图上。
-- 6 月/12 月/3 月/9 月南北半球夜半球球缘太阳均可见且位置合理。
-- 相机平移时太阳屏幕位置与遮挡关系随几何变化。
-- 广州真实日出/日落前后与正午/午夜：背景太阳不出现在不应有位置，星场正常。
-- 地图太阳直射点与 `subsolarPoint` 坐标一致，文案标明“地理标记”。
-- 太阳测试期间无控制台错误与失败请求。
+产物：`tests/e2e/artifacts/meteor/long.json`、`long-spawn-1.png`、`long.log`；命令 `node e2e/meteor_long.mjs`。
 
-### 4. `meteor.mjs`：7 passed, 0 failed
+- `durationMs=600000`、`elapsedSec=600`、`sampleCount=2274`
+- `total=1`、`maxActive=1`、`peakActive=1`、`clusters=0`
+- 事件：`t=117s` 出现 1 颗（`active=1`、`peak=1`、`nextInSec=633`）；结束时 `finalDebug: {running:true, active:0, peakActive:1, totalSpawned:1, nextInSec:149}`
+- `errors=[]`、`failed=[]`、`badResponses=[]`
+- 结论：符合“首颗 55–120 秒、之后 130 秒–52 分钟、同屏 1 颗”的设计；没有爆发式流星。
 
-- 默认启用、运行中、无立即爆发，首颗仍在未来（初始化等待 55–120 秒，页面加载耗时后剩余 55 秒内但不小于 0）。
-- 关闭开关立即清空 `active/queue/RAF/canvas`，禁用期间不再生成；重新开启重新等待 55–120 秒。
-- 页面隐藏取消 RAF 并清空活动流星；恢复前台重新安静等待 55–120 秒且不补播。
-- `prefers-reduced-motion: reduce` 完全停用，恢复后重新启用。
-- 浅色主题停止并清空，切回深色重新排期。
-- 流星遮罩 canvas 铺满视口且 `pointer-events: none`；不拦截交互。
-- 测试期间无控制台错误与失败请求。
+### 2. 2 分钟天文/拖动压力测试
 
-### 5. 多次复跑发现并修复的 E2E 问题
+产物：`tests/e2e/artifacts/astronomy-stress/stress-2min.json`、`stress-start.png`、`stress-mid.png`、`stress-end.png`、`stress-samples.json`、`stress-progress.json`；命令 `node e2e/astronomy_stress.mjs`。
 
-- `meteor.mjs` 首轮复跑暴露 `processPolarTile` 的 `Response` 流重复读取异常；修复后该组与其余 E2E 全过。
-- `core.mjs` 主题测试原先固定 `waitForTimeout(500)` 在慢帧时读到过渡中间色；改为等待目标计算样式，仍验证最终值。
-- `meteor.mjs` 首颗等待断言原要求页面加载后的剩余秒数仍 ≥54，但加载+地图就绪可能消耗 3 秒左右；改为初始只断言首颗尚未到达，重新启用/恢复后仍严格断言 55–120 秒。
+- `elapsedSec=120.6`、`drags=160`、`wheels=160`、`samples=160`、`framesDelta=3070`
+- `fpsAvg=25.46`、`avgDrawMs=0.15`、`zoomRange=[1.44, 5.97]`
+- `moonVisibleSamples=12`、`moonMoveSpanPx=1562.9`、`thetaSpanRad=4.206`
+- `diagErrors=[]`、`failed=[]`、`badResponses=[]`、`mapErrors=[]`、`styleLoads=0`
+- `globalSourcesUnchanged=true`、`globalBaseSetTilesCalls=0`、`baseSwitchEvents=0`
+- 说明：FPS 为 SwiftShader 软渲染数值，不代表实体 GPU 性能；关键指标是 160 次真实拖拽/滚轮下无错误、无 style 重建、无全球底图 `setTiles`。
 
-## 三、10 分钟流星长测
+## 四、真实网络 smoke（本地最终代码复跑）
 
-命令：`cd tests && npm run test:e2e:long`；记录文件 `tests/e2e/artifacts/meteor/long.json`
+命令：`cd tests && node e2e/real-network-smoke.mjs`；不调用 `installMockRoutes`，真实访问 Open-Meteo、Esri、OpenFreeMap，输出 `tests/e2e/artifacts/real-network/smoke.json` 与 `real-network-home.jpg`。2026-12-17T06:40:45Z 最终一次输出：
 
-| 字段 | 实测值 |
-|---|---|
-| `durationMs` | 600000 |
-| `elapsedSec` | 600 |
-| `total` | 1 |
-| `peakActive` / `maxActive` | 1 / 1 |
-| `clusters` | 0 |
-| `sampleCount` | 2276 |
-| 事件记录 | `t=85s, total=1, active=1, peak=1, nextInSec=577, clusters=0, queued=0` |
-| 结束状态 | `finalDebug.nextInSec=61` |
-| `errors` / `failed` / `badResponses` | `[]` / `[]` / `[]` |
+- `target=http://127.0.0.1:55867/`、`elapsedMs=6913`
+- 页面标题：`越秀区 · 全球霞光观赏预报 | Afterglow`；`place=越秀区`、`clock=当地 14:40`、`timeZone=Asia/Shanghai`
+- 四时段：`今天 · 已结束 朝霞 07:00 1` / `今天 晚霞 17:45 3` / `明天 朝霞 07:01 6` / `明天 晚霞 17:45 0`
+- 天气速览：`15.1°C / 阴 / 2.6 m/s / 72% / 9 km / 71 良`
+- 地图：`loaded=true, styleLoaded=true, ready=true, contextLost=false`；所有列出的 source `sourceLoaded=true`；可见栅格为 `satellite-imagery` + `earth-fallback` + `night-shading`，暗色/地形底图 `none`
+- 网络统计：`openMeteo 4/4 200`、`esri 37/37 200`、`openFreeMap 10/10 200`
+- `errors=[]`、`failed=[]`、`badResponses=[]`
+- 静态资源版本：`js/main.js?v=202612171437`
 
-说明：该长测记录产生于核心重写提交 `5ba5879`；后续 `50069fb` 只增加同屏单颗硬保护与修复极区响应流，没有提高频率。`4714bf9` 之后复跑 `core.mjs` 仍为 19/19。最终代码另以 `meteor.mjs` 7/7 与真实截图复核。
+> 说明：此前另一次本地 smoke 记录 `elapsedMs=4291`、`place="分享机位"`、同样全 200；本报告以最终代码复跑数据为准。
 
-## 四、真实浏览器视觉验收
+## 五、21 张真实截图与视觉审计
 
-命令：`node tests/e2e/visual_audit.mjs docs/screenshots/v3/after 50069fb`（连接真实上游，不 mock；本地 8799 服务；退出码 0）
+- 采集脚本：`tests/e2e/capture_v5_screenshots.mjs`；采集时瓦片走真实 Esri/OpenFreeMap 网络，仅 mock 外围 Open-Meteo 天气与地名；日志本地工作区 `v5_capture.log`（errors=0）。
+- 产物：`docs/screenshots/v5/` 21 张 JPEG + `manifest.json`，总计 2,836,296 B，最大 265,837 B、最小 71,329 B，全部 ≤300 KB；`docs/research/` 15 张研究图最大 289,611 B。
+- 逐张表、场景、月相/缩放/瓦片状态码与限制见 `VISUAL_AUDIT_V5.md`；人工联系表已目视确认 21 张全部明亮（本地工作区 `v5_final_sheet.jpg`，未入库）。
+- manifest 已知瑕疵：`place`/`meta` 展示字段在洛杉矶/移动端场景残留“越秀区 / UTC+8”；`commit` 在采集时为基线 `74dac06`（本报告记录为采集基线，提交后对齐值见 manifest 的最终更新提交）。
+- 真实黑球根因与修复见 `SCREENSHOT_BUG_AUDIT_V5.md` 第 10.2 节：夹具 `lib.mjs` 在 `mockTiles:false` 仍把 Esri 瓦片替换成 1×1 透明 PNG（GPU 纹理读回 `size=[1,1]`、像素 `[0,0,0,0]`），不是夜半球 CanvasSource 渲染 bug。
 
-- 输出：`docs/screenshots/v3/after/` 下 29 张 PNG + `manifest.json`（30 个文件）。
-- manifest：`commit: 50069fb`，`entries: 29`，`errors: []`，`failed: []`；每张图记录场景、地点、经纬度、IANA/设备时区、视口、主题、底图样式、缩放和异常信息。
-- 关键截图与验收点：
-  - `desktop-light.png` / `desktop-dark.png`：1440×900 首页首屏，广州越秀区（23.1291, 113.2644，`Asia/Shanghai`），默认 zoom 2.2；浅深色主题与文字对比正常。
-  - `mobile-light.png` / `mobile-dark.png`：390×844（2× DPR 触控）移动端首屏；`mobile-*-settings.png` 设置抽屉；无横向溢出与控件叠压。
-  - `desktop-light-settings.png` / `desktop-dark-settings.png` / `desktop-light-workshop.png`：设置中心与导出工坊。
-  - 地图高倍与多区域：`map-china-z22/z33/z44/z435/z55/z66/z11-max.png`（中国东部沿海 z2.2→z11）、`map-japan-z56.png`（35.68, 139.69, z5.6）、`map-europe-z54.png`（50, 10, z5.4）、`map-usa-z54.png`（42, -82.5, z5.4）、`map-dateline-z35.png`（0, 179.5, z3.5）。
-  - 极区三套底图：`map-arctic-z22-{satellite,dark,terrain}.png` 与 `map-antarctic-z22-{satellite,dark,terrain}.png`；manifest 中 `raster` 为 `agpolar-sat://tile/{z}/{x}/{y}?d=-47&l=3`、`agpolar-dark://…`、`agpolar-terrain://…`，`polarDom=false`（无 canvas 极冠），`layers=0`（无额外极冠图层）。
-  - 太阳：`sun-limb-dark.png` 捕获夜半球边缘真实投影太阳，`sunLimbDebug={visible:true,x:1131.3,y:476.6,radius:6.21,distToCenter:412.12,occluded:false,f:0.956}`；`sun-guangzhou-dawn.png` 验证广州日出后 20 分钟太阳位于地球遮挡/相机背后，`visible=false, occluded=true`。
-  - 流星：`meteor-event.png` 真实等待 74 秒捕获，`debug={enabled:true,visible:true,surface:'dark',reducedMotion:false,running:true,active:1,peakActive:1,totalSpawned:1,clusters:0,queued:0,nextInSec:3120,canvasAlpha:97}`。
-- 人工查看确认：桌面/手机深浅色主题高亮正确；北极正常对比度下无亮青圆盘/暗环，南极少雪白连续；太阳日面可见；流星单颗且克制。
-- 已知视觉残余（如实记录，不标记解决）：北极 terrain/satellite 截图做 2.2× 对比增强后仍可见极淡 77–80° 过渡同心弧线；z2 极冠为平滑底色而非真实海冰纹理（详见 `AUDIT.md` 末尾）。
+## 六、GitHub Actions 与线上 smoke
 
-## 五、视觉改造前后对比材料
+### GitHub Actions 实测（run 49993974322）
 
-- 改造前：`docs/screenshots/v3/before/` 20 个文件，包含旧桌面浅/深色、旧移动浅/深色与完整版、旧设置中心、旧导出工坊、旧中国 z2.5/z3.2/z4.8、旧欧洲/日本/美国/日期线/北极放大图、旧线上 `online-desktop-dark.png` 与 `online-mobile-light.png`，以及 `baseline.json`。
-- 改造后：`docs/screenshots/v3/after/` 29 张 PNG + `manifest.json`；对应问题清单与根因见 `VISUAL_AUDIT.md`。
+- 触发提交：`0f4f564`（`2ec3fff` V5 主体 + 移除文档本机路径）；推送时间 `2026-12-17T06:40:27Z`。
+- 最终状态：**completed / success**；四个 job 全部成功：`验证`（validate_astro、Python/JS 对拍 1021 项、stamp check、entry_alignment、unit_assessment、unit_timezone、unit_astronomy_v5、unit_meteor、unit_polar）→ `浏览器回归（Playwright）`（10 个核心脚本，`npm run test:e2e`，上传 `tests/e2e/artifacts`）→ `构建 Pages 产物` → `部署`。
+- 说明：CI 里的 Playwright 使用离线 mock 瓦片（`mockTiles:true`）保证确定性；真实网络瓦片由本报告第四、五节的本地 smoke 与截图验证。
+- 查询命令：`gh run view 49993974322 --repo sysyqy/afterglow --json status,conclusion,jobs` 返回 `completed success`。
 
-## 六、隐私与提交前检查
+### GitHub Pages 线上 smoke（真实网络）
 
-- 运行 `privacy_scan.py` 扫描工作区全部未提交/待提交文本文件：未命中本机用户名、绝对路径、下载目录、会话 ID 或代理内部标识。
-- `tests/e2e/artifacts/` 已加入 `.gitignore`，测试日志与 trace 不进入仓库。
-- 旧截图移动到 `docs/screenshots/legacy-v2/`，未删除历史文件；旧 E2E 移动到 `tests/e2e/legacy/` 并保留说明。
-- 构建产物与依赖目录未提交；`web/` 静态资源版本戳检查通过。
+部署完成后运行 `node e2e/real-network-smoke.mjs --url=https://sysyqy.github.io/afterglow/`（不调用任何 mock；输出覆盖到 `tests/e2e/artifacts/real-network/smoke.json` 与 `real-network-home.jpg`，未入库），`testedAt=2026-12-17T06:48:48.903Z`：
 
-## 七、线上部署核验（2026-12-17 05:35–05:40 UTC+8 实测）
+- `target=https://sysyqy.github.io/afterglow/`、`elapsedMs=11645`
+- 标题：`越秀区 · 全球霞光观赏预报 | Afterglow`；`place=越秀区`、`clock=当地 14:48`、`timeZone=Asia/Shanghai`
+- 四时段：`今天 · 已结束 朝霞 07:00 1` / `今天 晚霞 17:45 3` / `明天 朝霞 07:01 6` / `明天 晚霞 17:45 0`
+- 天气速览：`15.2°C / 阴 / 2.5 m/s / 72% / 16 km / 暂无`
+- 地图：`loaded=true, styleLoaded=true, ready=true, contextLost=false`；所有 source `sourceLoaded=true`；可见栅格 `satellite-imagery` + `earth-fallback` + `night-shading`，暗色/地形底图 `none`
+- 网络：`openMeteo 4/4 200`、`esri 37/37 200`、`openFreeMap 10/10 200`
+- `errors=[]`、`failed=[]`、`badResponses=[]`、`ok=true`
+- 静态资源版本：`js/main.js?v=202612171437`（与本次提交版本戳一致）
 
-- 推送：`5d60860..38cd834  main -> main`，包含 `5ba5879`、`50069fb`、`4714bf9`、`38cd834`。
-- GitHub Actions：运行 `49910716503`（https://github.com/sysyqy/afterglow/actions/runs/49910716503），结论 `success`，状态 `completed`。
-  - 验证 job：`success`（含入口对齐、单数据源评估、IANA 时区、`unit_meteor` + `unit_polar`、双端对拍、天文自检与版本戳检查）。
-  - 浏览器回归（Playwright）job：`success`，耗时 1m36s，真实在 CI 上运行 core / map / sun / meteor 四组回归。
-  - 构建 Pages 产物：`success`，10s；部署：`success`，10s。
-- GitHub Pages 线上抓取（`?v=check...` 绕过缓存）：HTTP 200，HTML 长度 19186；包含“全球霞光观赏预报”和 `?v=202612170430`，全部脚本/样式版本戳统一为 `202612170430`，不含 CARTO；页面 title 为 `越秀区 · 全球霞光观赏预报 | Afterglow`，meta description 为新定位文案。
-- 线上真实浏览器冷启动（Playwright Chromium，全新 context，`cache` 无旧缓存）：
-  - 桌面 1440×900：页面正文显示“数据 05:38 / 今天傍晚 · 晚霞 · 12月17日 周四 17:45 / 观赏指数 3 / 100 · 模型估算 / 数据一般”，不含“今晚的”；`#map canvas` 已挂载；字体与主题变量生效。浅色面板 `rgb(255, 255, 255)` / 文字 `rgb(18, 26, 40)`；切深色后面板 `rgb(16, 24, 39)` / 文字 `rgb(240, 244, 250)`；`errors=[]`、`failed=[]`。
-  - 移动端 390×844 @2x 触控：title 相同，`scrollWidth > innerWidth + 1` 为 `false`，`errors=[]`。
-  - 线上实拍截图保存于工作区 `audit_v2/online_after/{online-desktop-light,online-desktop-dark,online-mobile-light}.png`（验收证据，不进入仓库以免扩大提交体积）。
-- GitHub 仓库 About：已用 `gh repo edit` 更新 description 为“Afterglow 全球霞光观赏预报：查看全球地点日出与日落时段的朝霞、晚霞观赏条件，按当地 IANA 时区给出观赏指数、最佳时间与天气依据。在线版：https://sysyqy.github.io/afterglow/”；homepage 保持线上地址。
-- 本报告与核验记录的补录为纯文档提交（不改 `web/` 代码与资源），部署的页面版本仍为上述 Actions 运行产出的 `38cd834`。
+## 七、未解决问题、观察项与未覆盖范围
 
-## 八、未验证与边界
+1. **观察项**：第一轮完整 E2E 的 `sun.mjs` setup 45 秒瞬态超时（见第二节）；独立与后续全量重跑均通过，根因未完全定位，可能为软件 WebGL/网络 mock 冷启动抖动。
+2. **未覆盖的浏览器场景**：底图切换上游 404/429/500、断网恢复、WebGL `contextlost`/`contextrestored` 没有单独的真实浏览器脚本；`controller.js` 有 4.5 秒回退与诊断计数，但无 E2E 断言。
+3. **未量化指标**：真实 HTTP 缓存命中率、首张可见纹理时间、完整视口覆盖时间未逐场景量化；证据为请求计数/状态码、压力测试帧率/绘制耗时与 21 张截图。
+4. **manifest 元数据瑕疵**：`place`/`meta` 在洛杉矶/移动端截图记录中未刷新；截图渲染与 `unit_timezone` 测试不受影响，后续重采可刷新。
+5. **PWA shortcut `?slot=`**：`web/manifest.webmanifest` 保留了 `todaySunrise/todaySunset/tomorrowSunset` 快捷入口，但 `main.js` 当前不读取 `slot` 查询参数作为初始选中；本轮未改产品行为，列为待决定项（补实现或删除 shortcuts）。
+6. **天文控制点**：USNO 站心月球数据不可达（`DESIGN_RESEARCH.md` 有记录），月球站心用 Meeus 47.a 样例与物理关系断言；银河为程序化简化绘制（IAU 银道坐标几何正确，但视觉不等同 NASA 真实星图纹理）。
+7. **未在真机/其他浏览器验证**：只跑 Chromium + SwiftShader；Safari/Firefox 真机未覆盖。
+8. **DESIGN_RESEARCH 不可访问站点**：weather.apple.com 403、USNO 不可达、Stellarium Web 超时、meteoblue/ventusky terms 403，已在研究文档中如实记录并改用可访问的 Apple Support、NASA SVS、IAU astroEDU 等来源。
+9. **线上 CI 的 `real-network-smoke` 不进入 CI**：外部 Open-Meteo/Esri/OpenFreeMap 依赖网络，CI 的 Playwright 用离线 mock 保证确定性；线上 smoke 由本地手动 `--url=` 验证并记录在第六节。
 
-- 仅在 Chromium headless 做完整自动化与视觉验收；Firefox、Safari、iOS/Android 真机未验证。
-- 真实联网视觉验收脚本不进 CI（CI 使用 mock fixtures 保证离线确定性）；外部底图/预报接口与网络状态会影响实时视觉结果。
-- 没有做 Lighthouse 跑分、长期性能监控、真实弱网时长测与用户实拍校准。
-- 数据库/接口字段限制与数据源备选策略未在本轮改动；外部服务 4xx/5xx 的展示与降级由既有逻辑处理。
+## 八、交付清单
+
+- 代码：`web/js/state/settings.js`、`theme.js`、`main.js`、`renderer.js`、`v5.css`、`index.html`、`manifest.webmanifest`、`sw.js`、`map/{controller,local-earth,polar-tiles,starfield,meteor}.js`、`core/{astro,scoring}.js`、`services/{weather,slots}.js` 等（提交 `2ec3fff`）
+- 测试与 CI：`tests/unit_astronomy_v5.mjs`、`tests/e2e/{tile-cache-persistence,astronomy-layers,moon-orientation,theme-no-flash,first-paint-loading,ui-card-usability,meteor_long,astronomy_stress,real-network-smoke,capture_v5_screenshots}.mjs`、更新后的 10 脚本 `test:e2e`、`.github/workflows/ci.yml`、`tests/package.json`
+- 截图与研究：`docs/screenshots/v5/`（21 张 + manifest）、`docs/research/`（15 张）、`DESIGN_RESEARCH.md`
+- 报告：`SCREENSHOT_BUG_AUDIT_V5.md`、`TILE_CACHE_ARCHITECTURE_V5.md`、`ASTRONOMY_LAYER_AUDIT_V5.md`、`VISUAL_AUDIT_V5.md`、`TEST_REPORT.md`、更新后的 `AUDIT.md`/`VISUAL_AUDIT.md`/`COPY_AUDIT.md`/`BUGFIX_LOG.md`/`README.md`

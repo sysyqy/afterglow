@@ -1,7 +1,7 @@
 {
   "generatedAt": "2026-12-17T06:21:08.457Z",
-  "commit": "74dac06",
-  "note": "真实 Chromium 渲染当前 web/ 代码；mock 仅替换外围天气/地名/瓦片响应以保证可重复，截图未合成、未后期绘制。",
+  "commit": "2ec3fff",
+  "note": "真实 Chromium 渲染 V5 web/ 代码；瓦片为真实 Esri/OpenFreeMap 网络请求，mock 仅替换外围 Open-Meteo 天气与地名响应；截图未合成、未后期绘制。",
   "screenshots": [
     {
       "file": "docs/screenshots/v5/desktop-dark-home.jpg",
@@ -1288,5 +1288,7 @@
       "scene": "mobile-light",
       "errors": []
     }
-  ]
+  ],
+  "captureBaseCommit": "74dac06",
+  "commitNote": "截图采集于 74dac06 + V5 未提交工作区；对应代码提交为 2ec3fff；展示元数据（commit/note）于 2026-12-17 推送后回填，generatedAt 保留采集时刻"
 }
